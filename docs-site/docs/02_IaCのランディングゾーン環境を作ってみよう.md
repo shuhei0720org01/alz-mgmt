@@ -206,7 +206,7 @@ https://github.com/organizations/plan
 
 ![alt text](./img/image8.png)
 
-つぎに、「Orgnizations」を選択して、以下の権限を追加しましょう。
+つぎに、「Organizations」を選択して、以下の権限を追加しましょう。
 
 - Members
 
@@ -220,7 +220,7 @@ https://github.com/organizations/plan
 
 トークンが表示されるので、忘れないようにコピーしてください。後で使います。
 
-※画面を閉じると二度と表示されないので忘れると作り直してください。
+※画面を閉じると二度と表示されないので、忘れたら作り直してください。
 
 ---
 
@@ -342,7 +342,7 @@ Would you like to configure the input values interactively now? (Y/n):Y
 Select region (1-61, 0 for manual entry, or press Enter for default):27
 ```
 
-次に以下のように聞かれるので、そのままエンターを教えてください。
+次に以下のように聞かれるので、そのままエンターを押してください。
 
 ```
 [root_parent_management_group_id]
@@ -528,7 +528,7 @@ Would you like to open the config folder in VS Code? (Y/n):Y ←Yを入力
 starter_locations = ["japaneast", "japanwest"]
 ```
 
-次に、「defender_email_security_contact"」に以下のように自分のメアドを設定しましょう。
+次に、「defender_email_security_contact」に以下のように自分のメアドを設定しましょう。
 
 ```
 defender_email_security_contact = "replace_me@replace_me.com"
@@ -596,7 +596,7 @@ Do you want to proceed with the upgrade? (y/n):
 Do you want to proceed with the upgrade? (y/n):
 ```
 
-そうしたらスクリプトterrafromのプランで何がデプロイされるかがズラッと出てきます。
+そうしたらスクリプトがterraformのプランを実行して、何がデプロイされるかがズラッと出てきます。
 
 少し待つと以下の確認画面になるので、Y を入力しましょう。
 
@@ -629,7 +629,7 @@ PS C:\Users\user>
 ---
 
 
-## Part 3: Phase 1デプロイ実行🏗️
+## Part 3: Phase 2デプロイ実行🏗️
 
 ### State Storage💾
 
@@ -680,11 +680,13 @@ GitHub ActionsからAzureへの認証設定が作成されます。
 
 === "Plan用Federated Credential"
 
-    ```bash title="設定内容"
-    Name: github-actions-plan
-    Identity: alz-plan-identity
+    Plan用のIDには、CI用とCD用の2つが登録されます。
+
+    ```bash title="設定内容（CI用。CD用は名前が -cd-plan、末尾が cd-template.yaml になります）"
+    Name: alz-mgmt-japaneast-001-ci-plan
+    Identity: id-alz-mgmt-japaneast-plan-001
     Issuer: https://token.actions.githubusercontent.com
-    Subject: repo:shuhei0720org01/alz-mgmt:environment:alz-mgmt-plan
+    Subject: repo:<あなたのgithub組織名>/alz-mgmt:environment:alz-mgmt-plan:job_workflow_ref:<あなたのgithub組織名>/alz-mgmt-templates/.github/workflows/ci-template.yaml@refs/heads/main
     Audiences: api://AzureADTokenExchange
     ```
 
@@ -693,10 +695,10 @@ GitHub ActionsからAzureへの認証設定が作成されます。
 === "Apply用Federated Credential"
 
     ```bash title="設定内容"
-    Name: github-actions-apply
-    Identity: alz-apply-identity
+    Name: alz-mgmt-japaneast-001-cd-apply
+    Identity: id-alz-mgmt-japaneast-apply-001
     Issuer: https://token.actions.githubusercontent.com
-    Subject: repo:shuhei0720org01/alz-mgmt:environment:alz-mgmt-apply
+    Subject: repo:<あなたのgithub組織名>/alz-mgmt:environment:alz-mgmt-apply:job_workflow_ref:<あなたのgithub組織名>/alz-mgmt-templates/.github/workflows/cd-template.yaml@refs/heads/main
     Audiences: api://AzureADTokenExchange
     ```
 
@@ -724,9 +726,13 @@ GitHub ActionsからAzureへの認証設定が作成されます。
     │   └── workflows/
     │       ├── ci.yaml
     │       └── cd.yaml
-    ├── main.tf
-    ├── variables.tf
-    ├── terraform.tfvars
+    ├── main.*.tf                           # main.management.tf など
+    ├── variables*.tf
+    ├── locals.tf
+    ├── terraform.tf
+    ├── platform-landing-zone.auto.tfvars   # さっき編集した設定ファイル
+    ├── terraform.tfvars.json
+    ├── modules/
     └── lib/
         ├── archetype_definitions/
         └── architecture_definitions/
@@ -772,7 +778,7 @@ GitHub ActionsからAzureへの認証設定が作成されます。
 ![alt text](./img/image18.png)
 
 
-!!! success "Phase 1完了チェックリスト ✅"
+!!! success "Phase 2完了チェックリスト ✅"
     - ✅ State Storage作成済み
     - ✅ Managed Identity作成済み
     - ✅ Federated Credential設定済み
@@ -798,14 +804,14 @@ GitHub ActionsからAzureへの認証設定が作成されます。
 - Interactive Modeの実行
 - Bootstrap実行
 
-### ✅ Part 3: Phase 1デプロイ実行
+### ✅ Part 3: Phase 2デプロイ実行
 
 - State Storage作成
 - Managed Identity作成
 - Federated Credential設定
 - GitHub Repository/Actions作成
 
-次の章では、実際にLanding Zonesをデプロイします（Phase 2）。
+次の章では、実際にLanding Zonesをデプロイします（Phase 3）。
 
 ---
 
@@ -814,7 +820,7 @@ GitHub ActionsからAzureへの認証設定が作成されます。
 理解度チェックです。休憩中に考えてみましょう。
 
 ### 問題1
-Bootstrap Phase 1で作成するリソースは何ですか？（3つ答えてください）
+Bootstrap（Phase 2）で作成するリソースは何ですか？（3つ答えてください）
 
 ### 問題2
 Terraform StateをAzure Storageに保存する理由は何ですか？
@@ -853,24 +859,22 @@ Federated Credentialで設定する`subject`の値は何を表していますか
 また、State Lockingにより同時実行を防止できます。
 
 ### 答え3
-どのGitHubリポジトリ・ブランチからの認証を許可するかを表しています。
+「どこから来たGitHub Actionsの実行なら認証を許可するか」を表しています。
 
-```hcl
-subject = "repo:myorg/alz-mgmt:ref:refs/heads/main"
-```
+今回のBootstrapでは、次の形で設定されています。
 
-構造:
 ```
-repo:{organization}/{repository}:ref:refs/heads/{branch}
+repo:{organization}/{repository}:environment:{environment}:job_workflow_ref:{organization}/alz-mgmt-templates/.github/workflows/{template}@refs/heads/main
 ```
 
 例:
 
-- `repo:myorg/alz-mgmt:ref:refs/heads/main` → mainブランチからのみ許可
-- `repo:myorg/alz-mgmt:ref:refs/heads/develop` → developブランチからのみ許可
-- `repo:myorg/alz-mgmt:pull_request` → Pull Requestからも許可
+- `repo:myorg/alz-mgmt:environment:alz-mgmt-plan:job_workflow_ref:myorg/alz-mgmt-templates/.github/workflows/ci-template.yaml@refs/heads/main`  
+  → alz-mgmtリポジトリの、`alz-mgmt-plan` Environmentで動く、ci-template.yaml（mainブランチ版）を使ったジョブだけ許可
 
-これにより、特定のリポジトリ・ブランチからのみAzure認証を許可できます。
+つまり「リポジトリ」「Environment」「使っているワークフローテンプレート」の3つが全部一致したときだけ、Azureの認証が通ります。
+
+ℹ️一般的には、`repo:myorg/alz-mgmt:ref:refs/heads/main`（mainブランチからのみ許可）のようにブランチで絞る書き方もよく使われます。
 
 !!! tip "次の章へ⏭️"
     [03_IaCのランディングゾーン環境を作ってみよう(続き).md](03_IaCのランディングゾーン環境を作ってみよう(続き).md)で、Landing Zonesのデプロイと検証を学びます。
