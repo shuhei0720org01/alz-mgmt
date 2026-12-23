@@ -52,7 +52,7 @@
 
 GitHub上で動くCI/CDサービスです。
 
-```yaml title=".github/workflows/ci.yaml"
+```yaml title=".github/workflows/sample.yaml（最小のサンプル）"
 name: CI
 
 on:
@@ -68,7 +68,7 @@ jobs:
         run: npm test
 ```
 
-このファイルをリポジトリに置くだけで、CI/CDが動き始めます。
+こういうファイルをリポジトリの `.github/workflows/` フォルダに置くだけで、CI/CDが動き始めます。
 
 !!! success "GitHub Actionsの特徴 🌟"
     - GitHubに統合されている
@@ -163,9 +163,10 @@ jobs:
 
 ### 実例で理解するワークフロー🔍
 
-実際のAzure Landing Zonesプロジェクトでのワークフローを見てみましょう：
+このコースのAzure Landing Zonesプロジェクトで、PRを作ったときに動く処理を見てみましょう。  
+わかりやすいように、1つのファイルにまとめた簡略版です：
 
-```yaml title=".github/workflows/ci.yaml"
+```yaml title="PR時に動く処理のイメージ（簡略版）"
 name: Continuous Integration
 
 on:
@@ -173,50 +174,57 @@ on:
     branches: [main]
 
 jobs:
-  validate_and_plan:
-    name: Validate and Plan
+  plan:
+    name: Validate Terraform Plan
     runs-on: ubuntu-latest
+    environment: alz-mgmt-plan
     
     permissions:
       id-token: write
       contents: read
     
+    # Terraformがこの環境変数を見てOIDCで認証する
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_USE_AZUREAD: true
+      ARM_USE_OIDC: true
+    
     steps:
-      - name: Checkout
+      - name: Checkout Code
         uses: actions/checkout@v4
       
-      - name: Setup Terraform
+      - name: Install Terraform
         uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.9.0
-      
-      - name: Azure Login (OIDC)
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       
       - name: Terraform Init
-        run: terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.BACKEND_AZURE_RESOURCE_GROUP_NAME }}" \
+            -backend-config="storage_account_name=${{ vars.BACKEND_AZURE_STORAGE_ACCOUNT_NAME }}" \
+            -backend-config="container_name=${{ vars.BACKEND_AZURE_STORAGE_ACCOUNT_CONTAINER_NAME }}" \
+            -backend-config="key=terraform.tfstate"
       
       - name: Terraform Validate
         run: terraform validate
       
       - name: Terraform Plan
-        run: terraform plan
+        run: terraform plan -input=false
 ```
 
 **何が起こるか**:
 
 1. PR作成時にトリガー
 2. Terraformをセットアップ
-3. Azure OIDC認証
-4. Terraform初期化
-5. 構文チェック
-6. 実行計画の作成
+3. Terraform初期化（OIDC認証でAzure Storage上のStateに接続）
+4. 構文チェック
+5. 実行計画の作成
 
 わかりますか？このワークフローがあれば、PRを作るだけで自動的に検証が走ります。
+
+!!! info "実際のファイルはもっと短い ℹ️"
+    このリポジトリの実際の `.github/workflows/ci.yaml` は、こういう処理を別リポジトリ（`alz-mgmt-templates`）の「再利用可能ワークフロー」に切り出して、`uses:` で呼び出すだけの形になっています。実物のコードは[15章](15_CI_CD_パイプライン構築.md)で順番に読んでいきます。
 
 ---
 
@@ -283,7 +291,7 @@ GitHub ActionsはYAML形式で書きます。まずYAMLの基本を押さえま�
 
 === "Pull Requestトリガー"
 
-    ```yaml title="PR作成時"
+    ```yaml title="PR作成・更新時"
     on:
       pull_request:
         branches:
@@ -302,7 +310,7 @@ GitHub ActionsはYAML形式で書きます。まずYAMLの基本を押さえま�
 
 === "Scheduleトリガー"
 
-    ```yaml title="毎日午前2時"
+    ```yaml title="毎日午前2時（UTC。日本時間だと午前11時）"
     on:
       schedule:
         - cron: '0 2 * * *'
@@ -449,7 +457,7 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.9.0
+          terraform_version: 1.12.2
     ```
 
 !!! tip "Actionとは 🤖"
@@ -509,18 +517,21 @@ jobs:
 
 ```yaml title="Secretsの参照"
 steps:
-  - name: Azure Login
-    uses: azure/login@v2
-    with:
-      client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  - name: Notify Slack
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    run: |
+      curl -X POST -H 'Content-type: application/json' \
+        --data '{"text":"Deploy finished"}' "$SLACK_WEBHOOK_URL"
 ```
 
 !!! warning "Secretsの注意点 ⚠️"
     - ログに出力されない（マスクされる）
     - PRのforkから参照できない（セキュリティ）
     - 変更履歴は残らない
+
+!!! info "このリポジトリではSecretsを使っていない ℹ️"
+    このコースのCI/CDはOIDC認証（Part 3で解説）なので、Secretsは1つも登録していません。Client IDやTenant IDは機密情報ではないので、Variables（`vars.*`）に入れています（Part 4で解説）。
 
 ---
 
@@ -622,7 +633,7 @@ sequenceDiagram
     participant Resource as Azure Resource
     
     GH->>GH: ワークフロー開始
-    GH->>Azure: OIDCトークン要求
+    GH->>Azure: OIDCトークンを提示
     Azure->>Azure: トークン検証
     Azure->>GH: アクセストークン発行
     GH->>Resource: リソース操作（Terraform）
@@ -632,42 +643,52 @@ sequenceDiagram
 **ステップ説明**:
 
 1. **GitHub Actions起動**: ワークフロー開始
-2. **OIDCトークン要求**: GitHub → Azure ADに認証要求
-3. **トークン検証**: Azure ADが発行元を確認
+2. **OIDCトークン提示**: GitHubが発行したOIDCトークンをAzure AD（Microsoft Entra ID）に渡す
+3. **トークン検証**: Azure ADが発行元（issuer）と対象（subject）を確認
 4. **アクセストークン発行**: 一時的なトークンを発行
 5. **リソース操作**: Terraformでリソース作成
-6. **完了**: トークンは自動で無効化
+6. **完了**: トークンは短時間で自動的に期限切れ
 
 ---
 
 ### Federated Identity Credentialの理解 🪪
 
-Azure側でGitHub Actionsを信頼する設定をします。
+Azure側でGitHub Actionsを信頼する設定をします。2章のBootstrapが自動で作ってくれた設定を、Azure CLIで書くとこうなります。
 
-```bash title="Federated Credentialの作成"
+```bash title="Federated Credentialの作成（Bootstrapが作る設定の例）"
 az identity federated-credential create \
-  --name "github-actions-plan" \
-  --identity-name "alz-plan-identity" \
-  --resource-group "alz-identity-rg" \
+  --name "alz-mgmt-japaneast-001-ci-plan" \
+  --identity-name "id-alz-mgmt-japaneast-plan-001" \
+  --resource-group "rg-alz-mgmt-identity-japaneast-001" \
   --issuer "https://token.actions.githubusercontent.com" \
-  --subject "repo:shuhei0720org01/alz-mgmt:environment:alz-mgmt-plan" \
+  --subject "repo:shuhei0720org01/alz-mgmt:environment:alz-mgmt-plan:job_workflow_ref:shuhei0720org01/alz-mgmt-templates/.github/workflows/ci-template.yaml@refs/heads/main" \
   --audiences "api://AzureADTokenExchange"
 ```
 
 **重要なパラメータ**:
 
 - `issuer`: GitHubのトークン発行元
-- `subject`: どのリポジトリ・環境を信頼するか
+- `subject`: どのリポジトリ・環境・ワークフローを信頼するか
 - `audiences`: トークンの受信者
 
 !!! example "subject（サブジェクト）の構造 🏷️"
     ```
-    repo:組織名/リポジトリ名:environment:環境名
+    repo:組織名/リポジトリ名:environment:環境名:job_workflow_ref:組織名/テンプレートのリポジトリ名/.github/workflows/ファイル名@refs/heads/main
     
-    例: repo:shuhei0720org01/alz-mgmt:environment:alz-mgmt-plan
+    例: repo:shuhei0720org01/alz-mgmt:environment:alz-mgmt-plan:job_workflow_ref:shuhei0720org01/alz-mgmt-templates/.github/workflows/ci-template.yaml@refs/heads/main
     ```
     
-    この設定により、alz-mgmt-plan環境からのみ認証を許可します。
+    GitHub標準のsubjectは `repo:組織名/リポジトリ名:environment:環境名` までですが、Bootstrapは `job_workflow_ref`（どの再利用可能ワークフロー経由で動いたか）まで含める設定にしています。
+    
+    この設定により、「alz-mgmtリポジトリのalz-mgmt-plan環境で、alz-mgmt-templatesの `ci-template.yaml`（mainブランチ）経由で動いたジョブ」からのみ認証を許可します。
+
+Bootstrapが作るFederated Credentialは全部で3つです：
+
+| 名前 | 紐づくManaged Identity | 信頼するワークフロー（環境） |
+|------|------------------------|------------------------------|
+| `alz-mgmt-japaneast-001-ci-plan` | Plan用（`id-alz-mgmt-japaneast-plan-001`） | `ci-template.yaml`（alz-mgmt-plan） |
+| `alz-mgmt-japaneast-001-cd-plan` | Plan用（`id-alz-mgmt-japaneast-plan-001`） | `cd-template.yaml`（alz-mgmt-plan） |
+| `alz-mgmt-japaneast-001-cd-apply` | Apply用（`id-alz-mgmt-japaneast-apply-001`） | `cd-template.yaml`（alz-mgmt-apply） |
 
 ---
 
@@ -675,7 +696,7 @@ az identity federated-credential create \
 
 GitHub Actions側で、OIDCトークンを取得する権限を設定します。
 
-```yaml title="permissions設定"
+```yaml title="permissions設定（azure/loginアクションを使う一般的な例）"
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -717,45 +738,61 @@ Azure側とGitHub側の設定をまとめます。
 
     ```bash title="1. Managed Identityの作成"
     az identity create \
-      --name "alz-plan-identity" \
-      --resource-group "alz-identity-rg"
+      --name "id-alz-mgmt-japaneast-plan-001" \
+      --resource-group "rg-alz-mgmt-identity-japaneast-001"
     ```
     
     ```bash title="2. Federated Credentialの作成"
     az identity federated-credential create \
-      --name "github-actions-plan" \
-      --identity-name "alz-plan-identity" \
-      --resource-group "alz-identity-rg" \
+      --name "alz-mgmt-japaneast-001-ci-plan" \
+      --identity-name "id-alz-mgmt-japaneast-plan-001" \
+      --resource-group "rg-alz-mgmt-identity-japaneast-001" \
       --issuer "https://token.actions.githubusercontent.com" \
-      --subject "repo:org/repo:environment:env-name"
+      --subject "repo:<組織名>/alz-mgmt:environment:alz-mgmt-plan:job_workflow_ref:<組織名>/alz-mgmt-templates/.github/workflows/ci-template.yaml@refs/heads/main" \
+      --audiences "api://AzureADTokenExchange"
     ```
     
-    ```bash title="3. 権限の付与"
+    ```bash title="3. 権限の付与（Plan用IDの例）"
     az role assignment create \
       --assignee <identity-client-id> \
-      --role "Contributor" \
-      --scope /subscriptions/<subscription-id>
+      --role "Azure Landing Zones Management Group Reader (alz-mgmt)" \
+      --scope /providers/Microsoft.Management/managementGroups/<management-group-id>
     ```
+    
+    Bootstrapが付与するのは、組み込みのReader / Contributorではなく、ALZ用に作られるカスタムロールです：
+    
+    | Managed Identity | 管理グループスコープ | サブスクリプションスコープ |
+    |------------------|----------------------|----------------------------|
+    | Plan用 | Azure Landing Zones Management Group Reader | Azure Landing Zones Subscription Reader |
+    | Apply用 | Azure Landing Zones Management Group Contributor | Azure Landing Zones Subscription Owner |
+    
+    このほか、State用コンテナーへの「Storage Blob Data Owner」が両方のIDに付きます。
 
 === "GitHub側設定"
 
-    ```yaml title="ワークフロー設定"
+    ```yaml title="ワークフロー設定（ci-template.yamlのplanジョブを抜粋・コメント省略）"
     jobs:
       plan:
-        runs-on: ubuntu-latest
-        environment: alz-mgmt-plan  # 環境名
-        
+        name: Validate Terraform Plan
+        needs: validate
+        runs-on:
+          ubuntu-latest
+        concurrency: mgmt-tfstate
+        environment: alz-mgmt-plan
         permissions:
           id-token: write
           contents: read
-        
-        steps:
-          - uses: azure/login@v2
-            with:
-              client-id: ${{ vars.AZURE_CLIENT_ID }}
-              tenant-id: ${{ vars.AZURE_TENANT_ID }}
-              subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          pull-requests: write
+        env:
+          ARM_CLIENT_ID: "${{ vars.AZURE_CLIENT_ID }}"
+          ARM_SUBSCRIPTION_ID: "${{ vars.AZURE_SUBSCRIPTION_ID }}"
+          ARM_TENANT_ID: "${{ vars.AZURE_TENANT_ID }}"
+          ARM_USE_AZUREAD: true
+          ARM_USE_OIDC: true
+        # ...（steps は省略）
     ```
+    
+    このコースのテンプレートは `azure/login` アクションを使わず、Terraform自身が `ARM_USE_OIDC` などの環境変数を見てOIDCで認証します。`ARM_USE_AZUREAD` は、State用のAzure StorageにもアクセスキーではなくAzure AD認証でアクセスするための設定です。
 
 わかりますか？Azure側で「このGitHub環境を信頼する」と設定し、GitHub側で「この環境からOIDCで認証する」と設定します。
 
@@ -772,7 +809,7 @@ steps:
   - name: Use secret
     run: |
       echo "Secret value: ${{ secrets.MY_SECRET }}"
-      # ログには「***」と表示される
+      # ログには「***」と表示される（マスクの確認用。普段はSecretをechoしないこと）
 ```
 
 **Secretsの特徴**:
@@ -884,21 +921,16 @@ SecretsとVariablesは同じ場所にあります。
 
 ### Azure Landing Zonesでの設定例 🏞️
 
-実際のプロジェクトでの設定を見てみましょう。
+実際のプロジェクトでの設定を見てみましょう。どれも2章のBootstrapが自動で登録してくれたものです。
 
 === "Plan環境"
 
     **Environment**: `alz-mgmt-plan`
     
-    **Variables**:
+    **Environment Variables**:
 
     ```
-    AZURE_CLIENT_ID: <plan-identity-client-id>
-    AZURE_TENANT_ID: <tenant-id>
-    AZURE_SUBSCRIPTION_ID: <subscription-id>
-    BACKEND_AZURE_RESOURCE_GROUP_NAME: alz-state-rg
-    BACKEND_AZURE_STORAGE_ACCOUNT_NAME: stoalzmgmt001
-    BACKEND_AZURE_STORAGE_ACCOUNT_CONTAINER_NAME: tfstate
+    AZURE_CLIENT_ID: <id-alz-mgmt-japaneast-plan-001 のClient ID>
     ```
     
     **Secrets**: なし（OIDC使用）
@@ -907,18 +939,31 @@ SecretsとVariablesは同じ場所にあります。
 
     **Environment**: `alz-mgmt-apply`
     
-    **Variables**:
+    **Environment Variables**:
 
     ```
-    AZURE_CLIENT_ID: <apply-identity-client-id>
-    AZURE_TENANT_ID: <tenant-id>
-    AZURE_SUBSCRIPTION_ID: <subscription-id>
-    BACKEND_AZURE_RESOURCE_GROUP_NAME: alz-state-rg
-    BACKEND_AZURE_STORAGE_ACCOUNT_NAME: stoalzmgmt001
-    BACKEND_AZURE_STORAGE_ACCOUNT_CONTAINER_NAME: tfstate
+    AZURE_CLIENT_ID: <id-alz-mgmt-japaneast-apply-001 のClient ID>
     ```
     
     **Secrets**: なし（OIDC使用）
+
+=== "リポジトリ共通"
+
+    **場所**: Settings → Secrets and variables → Actions → Variables
+    
+    **Repository Variables**:
+
+    ```
+    AZURE_TENANT_ID: <tenant-id>
+    AZURE_SUBSCRIPTION_ID: <subscription-id>
+    BACKEND_AZURE_RESOURCE_GROUP_NAME: rg-alz-mgmt-state-japaneast-001
+    BACKEND_AZURE_STORAGE_ACCOUNT_NAME: stoalzmgmjap001xxxx
+    BACKEND_AZURE_STORAGE_ACCOUNT_CONTAINER_NAME: mgmt-tfstate
+    ```
+    
+    **Secrets**: なし（OIDC使用）
+
+環境ごとに違うのは `AZURE_CLIENT_ID`（どのManaged Identityで認証するか）だけなので、これだけがEnvironment Variablesです。Tenant IDやStateの保存先はPlanでもApplyでも同じなので、Repository Variablesに入っています。
 
 ---
 
@@ -941,16 +986,21 @@ Deployment branches: デプロイ可能なブランチ
 
 **ワークフローでの使用**:
 
-```yaml title=".github/workflows/cd.yaml"
+```yaml title="alz-mgmt-templates/.github/workflows/cd-template.yaml（applyジョブを抜粋）"
 jobs:
+  # ...（plan ジョブは省略）
+
   apply:
-    environment: alz-mgmt-apply  # 承認必要
-    steps:
-      - name: Terraform Apply
-        run: terraform apply -auto-approve
+    needs: plan
+    name: Apply with Terraform
+    runs-on:
+      ubuntu-latest
+    concurrency: mgmt-tfstate
+    environment: alz-mgmt-apply
+    # ...（以下省略）
 ```
 
-このジョブは、承認者の承認がないと実行されません。
+`environment: alz-mgmt-apply` が付いているこのジョブは、承認者の承認がないと実行されません。
 
 ---
 
@@ -1137,19 +1187,18 @@ OIDC認証:
 # ✅ パスワード不要
 permissions:
   id-token: write
-steps:
-  - uses: azure/login@v2
-    with:
-      client-id: ${{ secrets.ARM_CLIENT_ID }}
-      tenant-id: ${{ secrets.ARM_TENANT_ID }}
-      subscription-id: ${{ secrets.ARM_SUBSCRIPTION_ID }}
-      # パスワード不要！
+env:
+  ARM_USE_OIDC: true
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  # ARM_CLIENT_SECRET は不要！
 ```
 
 OIDCでは一時的なトークンを使うため、**長期的な認証情報を保存する必要がありません**。
 
 ### 答え2 💡
-`main`ブランチへのPull Request作成時に実行されます。
+`main`ブランチへのPull Requestを作成したときと、そのPRを更新したときに実行されます。
 
 ```yaml
 on:
@@ -1161,6 +1210,8 @@ on:
 つまり：
 
 - 他のブランチから`main`へPRを作成 → 実行
+- そのPRのブランチに追加でコミットをプッシュ → 実行（PRが更新されるたびに再実行）
+- 閉じたPRを再オープン → 実行
 - `main`ブランチへ直接プッシュ → 実行されない
 - `develop`ブランチへのPR → 実行されない
 
@@ -1171,7 +1222,7 @@ on:
 | 暗号化 | ✅ 暗号化される | ❌ 平文 |
 | ログ表示 | ✅ マスクされる | ❌ そのまま表示 |
 | 用途 | パスワード、APIキー | 環境設定値 |
-| 例 | `ARM_CLIENT_ID` | `ENVIRONMENT`, `REGION` |
+| 例 | `ARM_CLIENT_SECRET`, `SLACK_WEBHOOK_URL` | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` |
 
 **使い分け：**
 

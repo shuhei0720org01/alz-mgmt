@@ -8,7 +8,9 @@
     3. main.connectivity.hub.and.spoke.virtual.network.tfの解説
     4. Azure/avm-ptn-alz-connectivity-hub-and-spoke-vnet公式モジュール完全解説
     5. Firewall、Bastion、VPN Gatewayの設定
-    6. 実践：Spoke VNetの追加方法
+    6. 実践パターン集・デバッグ・よくあるエラー
+
+    Spoke VNetの追加は、[Chapter 04](./04_IaCランディングゾーンの運用管理.md)のPart 3（サブスクリプション払い出し）で、VNetの作成とHubへのピアリングまでやっています。
 
 
 ## ネットワークアーキテクチャの選択🛠️
@@ -135,7 +137,7 @@ connectivity_type = "hub_and_spoke_vnet"
 **何をしてる？**：ネットワークの種類を指定📝
 
 - `hub_and_spoke_vnet`：Hub-and-Spoke構成（この章）
-- `virtual_wan`：Virtual WAN構成（Chapter 11で解説）
+- `virtual_wan`：Virtual WAN構成（このコースでは扱いません）
 - `none`：ネットワーク作らない
 
 ---
@@ -220,7 +222,7 @@ Basic：無料（自動で有効）
 
 **変数置換後の値**：🔄
 
-`custom_replacements.names`で`ddos_protection_plan_enabled = false`と定義されてることが多い（コスト削減のため）。
+このリポジトリでは`custom_replacements.names`で`ddos_protection_plan_enabled = false`と定義してる（コスト削減のため）。
 
 ---
 
@@ -324,6 +326,7 @@ primary = {
   bastion = {
     subnet_address_prefix = "$${primary_bastion_subnet_address_prefix}"
     name                  = "$${primary_bastion_host_name}"
+    sku                   = "Basic"
     zones                 = []
     bastion_public_ip = {
       name  = "$${primary_bastion_host_public_ip_name}"
@@ -343,6 +346,8 @@ primary = {
 6. **private_dns_zones**: Private DNS Zoneの設定
 7. **private_dns_resolver**: DNS Resolverの設定
 8. **bastion**: Azure Bastionの設定
+
+**Bastionの`sku`と`zones`**：公式モジュールの既定値は`sku = "Standard"`だけど、このリポジトリでは`"Basic"`を指定してる。`zones = []`はChapter 02で追加したやつ（理由はPart 3の`locals.bastion.tf`のところで）。💡
 
 ---
 
@@ -431,6 +436,7 @@ secondary = {
   bastion = {
     subnet_address_prefix = "$${secondary_bastion_subnet_address_prefix}"
     name                  = "$${secondary_bastion_host_name}"
+    sku                   = "Basic"
     zones                 = []
     bastion_public_ip = {
       name  = "$${secondary_bastion_host_public_ip_name}"
@@ -458,12 +464,13 @@ secondary = {
 module "hub_and_spoke_vnet" {
   source  = "Azure/avm-ptn-alz-connectivity-hub-and-spoke-vnet/azurerm"
   version = "0.16.8"
-  count   = local.connectivity_hub_and_spoke_vnet_enabled ? 1 : 0
+
+  count = local.connectivity_hub_and_spoke_vnet_enabled ? 1 : 0
 
   hub_and_spoke_networks_settings = local.hub_and_spoke_networks_settings
   hub_virtual_networks            = local.hub_virtual_networks
   enable_telemetry                = var.enable_telemetry
-  tags                            = var.tags
+  tags                            = coalesce(module.config.outputs.connectivity_tags, module.config.outputs.tags)
 
   providers = {
     azurerm = azurerm.connectivity
@@ -483,28 +490,27 @@ module "hub_and_spoke_vnet" {
 | `hub_and_spoke_networks_settings` | DDoS Protection等の共有設定 | `locals.tf`で作成 |
 | `hub_virtual_networks` | Hub VNetの設定 | `locals.tf`で作成 |
 | `enable_telemetry` | テレメトリ送信 | `variables.tf`から |
-| `tags` | タグ | `variables.tf`から |
+| `tags` | タグ | `connectivity_tags`（未指定なら全体の`tags`） |
 
 **locals.tfでの設定**：⚙️
 
-```tf title="locals.tf"
-# DDoS Protection等の共有設定
-hub_and_spoke_networks_settings = merge(
-  module.config.outputs.hub_and_spoke_networks_settings,
-  local.resource_groups
-)
-
-# Hub VNetの設定
-hub_virtual_networks = (merge({
-  vnets = module.config.outputs.hub_virtual_networks
-}, local.resource_groups)).vnets
+```tf title="locals.tf（抜粋）"
+# Build an implicit dependency on the resource groups
+locals {
+  resource_groups = {
+    resource_groups = module.resource_groups
+  }
+  hub_and_spoke_networks_settings = merge(module.config.outputs.hub_and_spoke_networks_settings, local.resource_groups)
+  hub_virtual_networks            = (merge({ vnets = module.config.outputs.hub_virtual_networks }, local.resource_groups)).vnets
+  # ...（省略：Virtual WAN用の設定）
+}
 ```
 
 **何をしてる？**📝
 
-`module.config.outputs`（config-templatingモジュールの出力）と`local.resource_groups`（リソースグループ情報）をマージして、公式モジュールに渡す形式に整えてる。
+`module.config.outputs`（config-templatingモジュールの出力）と`local.resource_groups`（リソースグループ情報）をマージして、公式モジュールに渡してる。マージの狙いは「リソースグループを先に作る」という依存関係をTerraformに伝えること（Chapter 08で学んだやつ）。
 
-**重要**：Chapter 08-09と違って、このプロジェクトにはローカルのwrapperモジュール（`modules/connectivity/`）がない。直接公式モジュールを呼んでる。⚡
+**重要**：管理グループ（Chapter 11）や管理リソース（Chapter 12）と違って、Hub-and-Spokeにはローカルのwrapperモジュール（`modules/connectivity/`のようなもの）がない。直接公式モジュールを呼んでる。⚡
 
 ---
 
@@ -517,6 +523,8 @@ hub_virtual_networks = (merge({
 **GitHubリポジトリ**：
 
 https://github.com/Azure/terraform-azurerm-avm-ptn-alz-connectivity-hub-and-spoke-vnet
+
+この章の抜粋は、このプロジェクトが`version = "0.16.8"`で固定しているバージョン（タグ`v0.16.8`）のコードです。
 
 ---
 
@@ -532,8 +540,10 @@ terraform-azurerm-avm-ptn-alz-connectivity-hub-and-spoke-vnet/
 ├── locals.bastion.tf            # Bastion設定の組み立て
 ├── locals.gateways.tf           # VPN/ER Gateway設定の組み立て
 ├── locals.ddos.tf               # DDoS Protection設定
+├── locals.dns.tf                # Private DNS Zone設定
 ├── locals.dns_resolver.tf       # DNS Resolver設定
 ├── locals.subnets.tf            # Subnet設定の組み立て
+├── main.availability_zones.tf   # リージョンの可用性ゾーン取得
 ├── main.ip_ranges.tf            # IPアドレス範囲の自動計算
 ├── outputs.tf                   # 出力
 ├── variables.tf                 # 入力変数
@@ -544,6 +554,7 @@ terraform-azurerm-avm-ptn-alz-connectivity-hub-and-spoke-vnet/
     │   ├── main.routing.tf        # Route Table作成
     │   ├── locals.subnet.tf       # Subnet計算
     │   ├── locals.firewall.tf     # Firewall計算
+    │   ├── locals.routing.tf      # ルート計算
     │   ├── outputs.tf
     │   └── variables.tf
     └── virtual-network-gateway/   # Gateway専用サブモジュール
@@ -626,11 +637,12 @@ module "virtual_network_gateway" {
   express_route_circuits                    = try(each.value.virtual_network_gateway.express_route_circuits, null)
   express_route_remote_vnet_traffic_enabled = try(each.value.virtual_network_gateway.express_route_remote_vnet_traffic_enabled, false)
   express_route_virtual_wan_traffic_enabled = try(each.value.virtual_network_gateway.express_route_virtual_wan_traffic_enabled, false)
-  hosted_on_behalf_of_public_ip_enabled     = try(each.value.virtual_network_gateway.hosted_on_behalf_of_public_ip_enabled, false)
+  hosted_on_behalf_of_public_ip_enabled     = each.value.virtual_network_gateway.hosted_on_behalf_of_public_ip_enabled
   ip_configurations                         = each.value.ip_configurations
-  local_network_gateways                    = try(each.value.virtual_network_gateway.local_network_gateways, {})
+  local_network_gateways                    = try(each.value.virtual_network_gateway.local_network_gateways, null)
   retry                                     = var.retry
-  sku                                       = each.value.virtual_network_gateway.sku
+  route_table_creation_enabled              = false
+  sku                                       = each.value.sku
   subnet_creation_enabled                   = false
   tags                                      = each.value.tags
   timeouts                                  = var.timeouts
@@ -638,19 +650,21 @@ module "virtual_network_gateway" {
   virtual_network_gateway_subnet_id         = each.value.virtual_network_gateway_subnet_id
   vpn_active_active_enabled                 = try(each.value.virtual_network_gateway.vpn_active_active_enabled, null)
   vpn_bgp_enabled                           = try(each.value.virtual_network_gateway.vpn_bgp_enabled, null)
-  vpn_bgp_route_translation_for_nat_enabled = try(each.value.virtual_network_gateway.vpn_bgp_route_translation_for_nat_enabled, null)
+  vpn_bgp_route_translation_for_nat_enabled = try(each.value.virtual_network_gateway.vpn_bgp_route_translation_for_nat_enabled, false)
   vpn_bgp_settings                          = try(each.value.virtual_network_gateway.vpn_bgp_settings, null)
   vpn_custom_route                          = try(each.value.virtual_network_gateway.vpn_custom_route, null)
   vpn_default_local_network_gateway_id      = try(each.value.virtual_network_gateway.vpn_default_local_network_gateway_id, null)
   vpn_dns_forwarding_enabled                = try(each.value.virtual_network_gateway.vpn_dns_forwarding_enabled, null)
   vpn_generation                            = try(each.value.virtual_network_gateway.vpn_generation, null)
-  vpn_ip_sec_replay_protection_enabled      = try(each.value.virtual_network_gateway.vpn_ip_sec_replay_protection_enabled, null)
+  vpn_ip_sec_replay_protection_enabled      = try(each.value.virtual_network_gateway.vpn_ip_sec_replay_protection_enabled, true)
   vpn_point_to_site                         = try(each.value.virtual_network_gateway.vpn_point_to_site, null)
   vpn_policy_groups                         = try(each.value.virtual_network_gateway.vpn_policy_groups, null)
   vpn_private_ip_address_enabled            = try(each.value.virtual_network_gateway.vpn_private_ip_address_enabled, null)
   vpn_type                                  = try(each.value.virtual_network_gateway.vpn_type, null)
 
-  depends_on = [module.hub_and_spoke_vnet]
+  depends_on = [
+    module.hub_and_spoke_vnet
+  ]
 }
 ```
 
@@ -747,20 +761,25 @@ Private DNS Resolverを作成してる。
 ```tf title="main.tf（5-6/9）"
 module "private_dns_zones" {
   source   = "Azure/avm-ptn-network-private-link-private-dns-zones/azurerm"
-  version  = "0.6.1"
+  version  = "0.23.1"
   for_each = local.private_dns_zones
 
-  location                                                       = each.value.location
-  resource_group_name                                            = each.value.resource_group_name
-  enable_telemetry                                               = var.enable_telemetry
-  private_link_private_dns_zones                                 = each.value.private_link_private_dns_zones
-  tags                                                           = each.value.tags
-  virtual_network_resource_ids                                   = each.value.virtual_network_resource_ids
-  virtual_network_link_name_template                             = each.value.virtual_network_link_name_template
-  virtual_network_link_overrides_by_virtual_network              = each.value.virtual_network_link_overrides_by_virtual_network
-  virtual_network_link_overrides_by_zone                         = each.value.virtual_network_link_overrides_by_zone
-  virtual_network_link_overrides_by_zone_and_virtual_network     = each.value.virtual_network_link_overrides_by_zone_and_virtual_network
-  virtual_network_link_resolution_policy_default                 = each.value.virtual_network_link_resolution_policy_default
+  location                                                   = each.value.location
+  parent_id                                                  = each.value.parent_id
+  enable_telemetry                                           = var.enable_telemetry
+  private_link_excluded_zones                                = each.value.private_link_excluded_zones
+  private_link_private_dns_zones                             = each.value.private_link_private_dns_zones
+  private_link_private_dns_zones_additional                  = each.value.private_link_private_dns_zones_additional
+  private_link_private_dns_zones_regex_filter                = each.value.private_link_private_dns_zones_regex_filter
+  tags                                                       = each.value.tags
+  virtual_network_link_additional_virtual_networks           = each.value.virtual_network_link_additional_virtual_networks
+  virtual_network_link_by_zone_and_virtual_network           = each.value.virtual_network_link_by_zone_and_virtual_network
+  virtual_network_link_default_virtual_networks              = each.value.virtual_network_link_default_virtual_networks
+  virtual_network_link_name_template                         = each.value.virtual_network_link_name_template
+  virtual_network_link_overrides_by_virtual_network          = each.value.virtual_network_link_overrides_by_virtual_network
+  virtual_network_link_overrides_by_zone                     = each.value.virtual_network_link_overrides_by_zone
+  virtual_network_link_overrides_by_zone_and_virtual_network = each.value.virtual_network_link_overrides_by_zone_and_virtual_network
+  virtual_network_link_resolution_policy_default             = each.value.virtual_network_link_resolution_policy_default
 }
 
 module "private_dns_zone_auto_registration" {
@@ -788,6 +807,7 @@ Private DNS Zonesを作成してる。2種類ある：
 Azure Private LinkでPrivateエンドポイント作ると、専用のFQDN（例：`mysa.blob.core.windows.net`）でアクセスする。これをPrivate IPに解決するためのDNS Zone。
 
 例：
+
 - `privatelink.blob.core.windows.net`（Storage Blob）
 - `privatelink.database.windows.net`（SQL Database）
 - `privatelink.azurecr.io`（Container Registry）
@@ -795,14 +815,14 @@ Azure Private LinkでPrivateエンドポイント作ると、専用のFQDN（例
 
 **private_dns_zone_auto_registration（VM自動登録用）**：📝
 
-Hub VNet内に作ったVMを自動でDNSに登録する。例えば`eastus.azure.local`というゾーン作れば、VM作成時に自動で`vm01.eastus.azure.local`というAレコードが追加される。
+Hub VNet内に作ったVMを自動でDNSに登録する。例えば`japaneast.azure.local`というゾーン作れば、VM作成時に自動で`vm01.japaneast.azure.local`というAレコードが追加される。
 
 **ポイント**：💡
 
 - `for_each`：有効なHubにだけ作成
-- `virtual_network_resource_ids`：複数VNetにリンク可能（Hub + Spoke全部）
+- `virtual_network_link_default_virtual_networks`：DNS ZoneをリンクするVNet。未指定なら、このモジュールが作った全Hub VNetにリンクされる（`locals.dns.tf`）。他のVNetも足したい時は`virtual_network_link_additional_virtual_networks`
 - 公式モジュール：
-  - `Azure/avm-ptn-network-private-link-private-dns-zones/azurerm` v0.6.1
+  - `Azure/avm-ptn-network-private-link-private-dns-zones/azurerm` v0.23.1
   - `Azure/avm-res-network-privatednszone/azurerm` v0.4.3
 
 #### 7. ddos_protection_plan - DDoS Protection Plan
@@ -837,7 +857,7 @@ Standard SKUのPublic IPをDDoS攻撃から保護する。Hub VNetに関連付�
 
 **コスト注意**：⚠️
 
-DDoS Protection Planは固定費（月額約30万円）+ Public IP数に応じた変動費。小規模環境では無効化推奨。
+DDoS Protection Planは固定費（月額約40万円）+ Public IP数に応じた変動費。小規模環境では無効化推奨。
 
 #### 8 & 9. bastion_public_ip + bastion_host - Azure Bastion
 
@@ -872,26 +892,21 @@ module "bastion_host" {
   version  = "0.6.0"
   for_each = local.bastion_hosts
 
-  location                           = each.value.location
-  name                               = each.value.name
-  resource_group_name                = each.value.resource_group_name
-  enable_telemetry                   = var.enable_telemetry
-  bastion_copy_paste_enabled         = each.value.copy_paste_enabled
-  bastion_file_copy_enabled          = each.value.file_copy_enabled
-  bastion_ip_configuration_name      = each.value.ip_configuration_name
-  bastion_ip_connect_enabled         = each.value.ip_connect_enabled
-  bastion_kerberos_enabled           = each.value.kerberos_enabled
-  bastion_scale_units                = each.value.scale_units
-  bastion_shareable_link_enabled     = each.value.shareable_link_enabled
-  bastion_sku                        = each.value.sku
-  bastion_subnet_id                  = module.hub_and_spoke_vnet.virtual_networks[each.key].subnets["${each.key}-bastion"].resource_id
-  bastion_tunneling_enabled          = each.value.tunneling_enabled
-  bastion_virtual_network_id         = module.hub_and_spoke_vnet.virtual_networks[each.key].id
-  public_ip_resource_id              = module.bastion_public_ip[each.key].public_ip_id
-  tags                               = each.value.tags
-  zones                              = each.value.zones
-
-  depends_on = [module.hub_and_spoke_vnet]
+  location               = each.value.location
+  name                   = each.value.name
+  resource_group_name    = each.value.resource_group_name
+  copy_paste_enabled     = each.value.bastion_settings.copy_paste_enabled
+  enable_telemetry       = var.enable_telemetry
+  file_copy_enabled      = each.value.bastion_settings.file_copy_enabled
+  ip_configuration       = each.value.ip_configuration
+  ip_connect_enabled     = each.value.bastion_settings.ip_connect_enabled
+  kerberos_enabled       = each.value.bastion_settings.kerberos_enabled
+  scale_units            = each.value.bastion_settings.scale_units
+  shareable_link_enabled = each.value.bastion_settings.shareable_link_enabled
+  sku                    = each.value.bastion_settings.sku
+  tags                   = each.value.tags
+  tunneling_enabled      = each.value.bastion_settings.tunneling_enabled
+  zones                  = each.value.zones
 }
 ```
 
@@ -905,8 +920,8 @@ Azure Bastion（セキュアRDP/SSHゲートウェイ）を作成してる。2�
 **ポイント**：
 
 - `for_each = local.bastion_host_public_ips` / `local.bastion_hosts`：有効なHubにだけ作成
-- `depends_on = [module.hub_and_spoke_vnet]`：BastionSubnet作成完了を待つ
-- `bastion_subnet_id`：Hub VNetのBastionSubnetを参照
+- `ip_configuration`：Hub VNetのAzureBastionSubnetのIDと、Bastion用Public IPのIDをまとめたもの（`locals.bastion.tf`で組み立て）
+- `depends_on`は書いてないけど、`ip_configuration`がサブネットとPublic IPを参照してるから、Terraformが作成順序を自動で判断してくれる
 - 公式モジュール：
   - `Azure/avm-res-network-publicipaddress/azurerm` v0.2.0
   - `Azure/avm-res-network-bastionhost/azurerm` v0.6.0
@@ -914,14 +929,14 @@ Azure Bastion（セキュアRDP/SSHゲートウェイ）を作成してる。2�
 **Bastion機能設定**：🔑
 
 ```tf
-bastion_copy_paste_enabled     = each.value.copy_paste_enabled     # コピペ許可
-bastion_file_copy_enabled      = each.value.file_copy_enabled      # ファイル転送許可
-bastion_ip_connect_enabled     = each.value.ip_connect_enabled     # Private IP直接接続
-bastion_tunneling_enabled      = each.value.tunneling_enabled      # SSH/RDPトンネリング
-bastion_shareable_link_enabled = each.value.shareable_link_enabled # 共有リンク発行
+copy_paste_enabled     = each.value.bastion_settings.copy_paste_enabled     # コピペ許可
+file_copy_enabled      = each.value.bastion_settings.file_copy_enabled      # ファイル転送許可
+ip_connect_enabled     = each.value.bastion_settings.ip_connect_enabled     # Private IP直接接続
+tunneling_enabled      = each.value.bastion_settings.tunneling_enabled      # SSH/RDPトンネリング
+shareable_link_enabled = each.value.bastion_settings.shareable_link_enabled # 共有リンク発行
 ```
 
-Standard SKUならこれらの機能全部使える。Basic SKUだとコピペのみ。
+Standard SKUならこれらの機能全部使える。Basic SKUだとコピペのみ。このリポジトリはtfvarsで`sku = "Basic"`を指定してる（公式モジュールの既定値は`"Standard"`）。
 
 ---
 
@@ -958,9 +973,11 @@ locals {
       subnets                       = merge(local.subnets[key], value.hub_virtual_network.subnets)
       address_space                 = coalesce(value.hub_virtual_network.address_space, [local.virtual_network_default_ip_prefixes[key]])
       routing_address_space         = coalesce(value.hub_virtual_network.routing_address_space, [value.default_hub_address_space])
-      ...
+      route_table_name_firewall     = coalesce(value.hub_virtual_network.route_table_name_firewall, local.default_names[key].route_table_firewall_name)
+      route_table_name_user_subnets = coalesce(value.hub_virtual_network.route_table_name_user_subnets, local.default_names[key].route_table_user_subnets_name)
     })
   }
+  # ...（省略）
 }
 ```
 
@@ -972,7 +989,7 @@ locals {
 
 - `coalesce()`でデフォルト値適用（名前未指定なら自動生成）
 - `merge()`でFirewall設定、Subnet設定を統合
-- IPアドレス範囲を自動計算（未指定なら10.0.0.0/16、10.1.0.0/16、...）
+- IPアドレス範囲を自動計算（未指定なら10.0.0.0/16、10.1.0.0/16、...から/22を切り出す）
 
 **coalesce()の役割**：💡
 
@@ -998,6 +1015,7 @@ locals {
     })
   }
   firewall_enabled = { for key, value in var.hub_virtual_networks : key => value.enabled_resources.firewall }
+  # ...（省略：firewall_ip_configurations / firewall_management_ip_configuration / firewall_policies など）
   firewalls = { for key, value in var.hub_virtual_networks : key => local.firewall_enabled[key] ? merge(value.firewall, {
     name                             = coalesce(value.firewall.name, local.default_names[key].firewall_name)
     firewall_policy                  = local.firewall_policies[key]
@@ -1028,7 +1046,7 @@ Firewall設定を組み立ててる。
 zones = coalesce(value.firewall.zones, local.availability_zones[key])
 ```
 
-ユーザーが`zones`を指定してなければ、`local.availability_zones[key]`を適用。リージョンがAvailability Zones非対応なら空リスト、対応なら`["1", "2", "3"]`。
+ユーザーが`zones`を指定してなければ、`local.availability_zones[key]`を適用。これは`main.availability_zones.tf`がリージョン情報から取ってくる値で、リージョンがAvailability Zones非対応なら空リスト、対応なら`["1", "2", "3"]`。Japan Eastは対応リージョンだから、ゾーンの一覧が入る。
 
 **三項演算子での条件分岐**：💡
 
@@ -1042,7 +1060,7 @@ firewalls = { for key, value in var.hub_virtual_networks : key => local.firewall
 
 ### locals.bastion.tf - Bastion設定の組み立て🔑
 
-```tf title="locals.bastion.tf（抜粋）"
+```tf title="locals.bastion.tf"
 locals {
   bastions_enabled = { for key, value in var.hub_virtual_networks : key => value.enabled_resources.bastion }
 }
@@ -1060,10 +1078,18 @@ locals {
   }
   bastion_hosts = {
     for key, value in var.hub_virtual_networks : key => {
-      name                       = coalesce(value.bastion.name, local.default_names[key].bastion_host_name)
-      location                   = value.location
-      resource_group_name        = coalesce(value.bastion.resource_group_name, local.hub_virtual_networks_resource_group_names[key])
-      ...
+      name                = coalesce(value.bastion.name, local.default_names[key].bastion_host_name)
+      location            = value.location
+      resource_group_name = coalesce(value.bastion.resource_group_name, local.hub_virtual_networks_resource_group_names[key])
+      zones               = coalesce(value.bastion.zones, local.bastion_host_public_ips[key].zones, local.availability_zones[key], [])
+      tags                = coalesce(value.bastion.tags, var.tags, {})
+      ip_configuration = {
+        name                 = "bastion-ip-config"
+        subnet_id            = module.hub_and_spoke_vnet.virtual_networks[key].subnet_ids["${key}-bastion"]
+        public_ip_address_id = module.bastion_public_ip[key].public_ip_id
+        create_public_ip     = false
+      }
+      bastion_settings = value.bastion
     } if local.bastions_enabled[key]
   }
 }
@@ -1077,7 +1103,7 @@ Bastion設定を組み立ててる。
 
 - `bastions_enabled`：Bastionが有効かチェック
 - `bastion_host_public_ips`：Bastion用Public IP設定（名前、Zones、location）
-- `bastion_hosts`：Bastion本体の設定
+- `bastion_hosts`：Bastion本体の設定（`ip_configuration`でサブネットとPublic IPを紐付け）
 
 **if文で絞り込み**：`if local.bastions_enabled[key]`でBastion有効なHubだけ処理。💡
 
@@ -1087,7 +1113,11 @@ Bastion設定を組み立ててる。
 zones = coalesce(value.bastion.bastion_public_ip.zones, local.availability_zones[key])
 ```
 
-Bastion Public IPのZonesも、未指定ならリージョンのAvailability Zonesを自動適用。
+Bastion Public IPのZonesも、未指定ならリージョンのAvailability Zonesを自動適用。Bastion本体の`zones`も同じ流れ（未指定ならPublic IPのZones → リージョンのZones）。
+
+**このリポジトリで`zones = []`にしてる理由**：⚠️
+
+Japan East自体は可用性ゾーン対応リージョンだから、何も指定しないとBastionとPublic IPにリージョンのゾーン一覧が自動で入る。ところが、Azure Bastionというサービス自体はJapan Eastでまだゾーンに対応していないので、このBastionのゾーン指定がデプロイ時にエラーになった。だからChapter 02で、Bastion本体と`bastion_public_ip`の両方に`zones = []`を明示して、自動適用を上書きしてる。
 
 ---
 
@@ -1103,9 +1133,20 @@ locals {
       parent_id                         = coalesce(hub_network_value.virtual_network_gateways.express_route.parent_id, hub_network_value.hub_virtual_network.parent_id, hub_network_value.default_parent_id)
       tags                              = coalesce(hub_network_value.virtual_network_gateways.express_route.tags, var.tags, {})
       ip_configurations                 = local.virtual_network_gateways_express_route_ip_configurations[hub_network_key]
-      virtual_network_gateway           = hub_network_value.virtual_network_gateways.express_route
-    } if hub_network_value.enabled_resources.virtual_network_gateway_express_route
+      sku                               = coalesce(hub_network_value.virtual_network_gateways.express_route.sku, length(local.availability_zones[hub_network_key]) == 0 ? "Standard" : "ErGw1AZ")
+      virtual_network_gateway = merge({
+        location = hub_network_value.location
+        type     = "ExpressRoute"
+      }, hub_network_value.virtual_network_gateways.express_route)
+    } if local.virtual_network_gateways_express_route_enabled[hub_network_key]
   }
+  virtual_network_gateways_express_route_enabled = {
+    for hub_network_key, hub_network_value in var.hub_virtual_networks : hub_network_key => hub_network_value.enabled_resources.virtual_network_gateway_express_route
+  }
+  # ...（省略：virtual_network_gateways_express_route_ip_configurations）
+}
+
+locals {
   virtual_network_gateways_vpn = {
     for hub_network_key, hub_network_value in var.hub_virtual_networks : "${hub_network_key}-vpn" => {
       name                              = coalesce(hub_network_value.virtual_network_gateways.vpn.name, local.default_names[hub_network_key].virtual_network_gateway_vpn_name)
@@ -1113,9 +1154,17 @@ locals {
       parent_id                         = coalesce(hub_network_value.virtual_network_gateways.vpn.parent_id, hub_network_value.hub_virtual_network.parent_id, hub_network_value.default_parent_id)
       tags                              = coalesce(hub_network_value.virtual_network_gateways.vpn.tags, var.tags, {})
       ip_configurations                 = local.virtual_network_gateways_vpn_ip_configurations[hub_network_key]
-      virtual_network_gateway           = hub_network_value.virtual_network_gateways.vpn
-    } if hub_network_value.enabled_resources.virtual_network_gateway_vpn
+      sku                               = hub_network_value.virtual_network_gateways.vpn.sku
+      virtual_network_gateway = merge({
+        location = hub_network_value.location
+        type     = "Vpn"
+      }, hub_network_value.virtual_network_gateways.vpn)
+    } if local.virtual_network_gateways_vpn_enabled[hub_network_key]
   }
+  virtual_network_gateways_vpn_enabled = {
+    for hub_network_key, hub_network_value in var.hub_virtual_networks : hub_network_key => hub_network_value.enabled_resources.virtual_network_gateway_vpn
+  }
+  # ...（省略：virtual_network_gateways_vpn_ip_configurations）
 }
 ```
 
@@ -1151,7 +1200,7 @@ virtual_network_gateway_subnet_id = module.hub_and_spoke_vnet.virtual_networks[h
 
 ### main.ip_ranges.tf - IPアドレス範囲の自動計算🗺️
 
-```tf title="main.ip_ranges.tf"
+```tf title="main.ip_ranges.tf（抜粋）"
 locals {
   virtual_network_default_ip_prefix_size = 22
   virtual_network_subnet_default_ip_prefix_sizes = {
@@ -1181,7 +1230,10 @@ module "virtual_network_ip_prefixes" {
 
   address_prefixes = each.value.address_prefixes
   address_space    = each.value.address_space
+  enable_telemetry = var.enable_telemetry
 }
+
+# ...（省略：同じ仕組みで、切り出した/22から各サブネットのプレフィックスも計算）
 ```
 
 **何をしてる？**📝
@@ -1227,7 +1279,7 @@ var.hub_virtual_networks = {
 
 **ユーティリティモジュール**：`Azure/avm-utl-network-ip-addresses/azurerm` v0.1.0でCIDR計算を委譲。🛠️
 
-このモジュールが`address_space`（10.0.0.0/16）と`address_prefixes`（hub = 22）を受け取って、10.0.0.0/22、10.0.4.0/22、...と自動分割してくれる。
+このモジュールが`address_space`（10.0.0.0/16）と`address_prefixes`（hub = 22）を受け取って、その中から/22（primaryなら10.0.0.0/22、secondaryなら10.1.0.0/22）を切り出してくれる。
 
 ---
 
@@ -1260,15 +1312,25 @@ module "hub_virtual_networks" {
 module "hub_virtual_network_subnets" {
   source   = "Azure/avm-res-network-virtualnetwork/azurerm//modules/subnet"
   version  = "0.15.0"
-  for_each = local.virtual_network_subnets
+  for_each = local.subnets
 
-  virtual_network = {
-    resource_id = local.virtual_network_id[each.value.virtual_network_key]
-  }
-  name             = each.value.name
-  address_prefixes = each.value.address_prefixes
-  ...
+  parent_id                                     = each.value.virtual_network_id
+  address_prefixes                              = each.value.address_prefixes
+  default_outbound_access_enabled               = each.value.default_outbound_access_enabled
+  delegation                                    = each.value.delegation
+  name                                          = each.value.name
+  nat_gateway                                   = each.value.nat_gateway
+  network_security_group                        = each.value.network_security_group
+  private_endpoint_network_policies             = each.value.private_endpoint_network_policies
+  private_link_service_network_policies_enabled = each.value.private_link_service_network_policies_enabled
+  retry                                         = var.retry
+  route_table                                   = each.value.route_table
+  service_endpoint_policies                     = each.value.service_endpoint_policies
+  service_endpoints_with_location               = each.value.service_endpoints_with_location
+  timeouts                                      = var.timeouts
 }
+
+# ...（省略：Hub同士をピアリングする module "hub_virtual_network_peering"）
 ```
 
 **何をしてる？**📝
@@ -1279,6 +1341,7 @@ Hub VNetとサブネットを作成してる。
 
 1. `hub_virtual_networks`：Hub VNet作成（`for_each`で複数Hub対応）
 2. `hub_virtual_network_subnets`：サブネット作成（Firewall、Bastion、Gateway等）
+3. `hub_virtual_network_peering`：Hub同士のVNetピアリング（メッシュ）
 
 **公式サブモジュール呼び出し**：`Azure/avm-res-network-virtualnetwork/azurerm` v0.15.0を使ってVNet作成。🔗
 
@@ -1324,18 +1387,19 @@ module "hub_firewalls" {
   } : null
   firewall_policy_id         = each.value.firewall_policy_id
   firewall_private_ip_ranges = each.value.private_ip_ranges
-  firewall_subnet_id         = try(module.hub_virtual_network_subnets["${each.key}-${local.firewall_subnet_name}"].resource_id, null)
-  firewall_tags              = each.value.tags
   firewall_zones             = each.value.zones
-  ...
+  ip_configurations          = local.firewall_ip_configurations[each.key]
+  tags                       = each.value.tags == null ? var.tags : each.value.tags
 }
+
+# ...（省略：Firewall用Public IPを作る module "fw_default_ips" / "fw_management_ips"）
 
 module "fw_policies" {
   source   = "Azure/avm-res-network-firewallpolicy/azurerm"
-  version  = "0.5.1"
-  for_each = local.firewall_policies
+  version  = "0.3.3"
+  for_each = local.fw_policies
 
-  location                                          = var.hub_virtual_networks[each.key].location
+  location                                          = each.value.location
   name                                              = each.value.name
   resource_group_name                               = each.value.resource_group_name
   enable_telemetry                                  = var.enable_telemetry
@@ -1352,7 +1416,8 @@ module "fw_policies" {
   firewall_policy_threat_intelligence_allowlist     = each.value.threat_intelligence_allowlist
   firewall_policy_threat_intelligence_mode          = each.value.threat_intelligence_mode
   firewall_policy_timeouts                          = var.timeouts
-  ...
+  firewall_policy_tls_certificate                   = each.value.tls_certificate
+  tags                                              = each.value.tags == null ? var.tags : each.value.tags
 }
 ```
 
@@ -1368,7 +1433,7 @@ Azure FirewallとFirewall Policyを作成してる。
 **公式モジュール使用**：🔗
 
 - `Azure/avm-res-network-azurefirewall/azurerm` v0.4.0（Firewall本体）
-- `Azure/avm-res-network-firewallpolicy/azurerm` v0.5.1（Firewall Policy）
+- `Azure/avm-res-network-firewallpolicy/azurerm` v0.3.3（Firewall Policy）
 
 **Management IP設定**：💡
 
@@ -1390,7 +1455,7 @@ Firewall SKUがBasicの場合、Management用のPublic IPとSubnetが必須。St
 
 ### modules/hub-virtual-network-mesh/main.routing.tf - Route Table作成🗺️
 
-```tf title="modules/hub-virtual-network-mesh/main.routing.tf（抜粋）"
+```tf title="modules/hub-virtual-network-mesh/main.routing.tf"
 module "hub_routing_firewall" {
   source   = "Azure/avm-res-network-routetable/azurerm"
   version  = "0.3.1"
@@ -1434,41 +1499,40 @@ module "hub_routing_user_subnets" {
   location                      = each.value.location
   name                          = coalesce(var.hub_virtual_networks[each.key].route_table_name_user_subnets, "rt-user-subnets-${each.key}")
   resource_group_name           = local.resource_group_names[each.key]
-  bgp_route_propagation_enabled = false
+  bgp_route_propagation_enabled = true
   enable_telemetry              = var.enable_telemetry
   tags                          = each.value.tags == null ? var.tags : each.value.tags
-- `for_each`で複数Hub、複数Gateway対応
+}
 
-### locals.tf - Hub VNet設定の組み立て
+resource "azurerm_route" "user_subnets" {
+  for_each = local.final_route_map_user_subnets
 
-```tf title="locals.tf（抜粋）"
-locals {
-  has_regions = length(var.hub_virtual_networks) > 0
-  hub_virtual_networks = {
-    for key, value in var.hub_virtual_networks : key => merge(value.hub_virtual_network, {
-      parent_id                     = coalesce(value.hub_virtual_network.parent_id, value.default_parent_id)
-      name                          = coalesce(value.hub_virtual_network.name, local.default_names[key].virtual_network_name)
-      location                      = value.location
-      ddos_protection_plan_id       = local.ddos_protection_plan_id != null ? local.ddos_protection_plan_id : value.hub_virtual_network.ddos_protection_plan_id
-      firewall                      = local.firewalls[key]
-      subnets                       = merge(local.subnets[key], value.hub_virtual_network.subnets)
-      address_space                 = coalesce(value.hub_virtual_network.address_space, [local.virtual_network_default_ip_prefixes[key]])
-      routing_address_space         = coalesce(value.hub_virtual_network.routing_address_space, [value.default_hub_address_space])
-      ...
-    })
-  }
+  address_prefix         = each.value.address_prefix
+  name                   = each.value.name
+  next_hop_type          = each.value.next_hop_type
+  resource_group_name    = each.value.resource_group_name
+  route_table_name       = module.hub_routing_user_subnets[each.value.virtual_network_key].name
+  next_hop_in_ip_address = each.value.next_hop_in_ip_address
 }
 ```
 
 **何をしてる？**📝
 
-入力変数`var.hub_virtual_networks`を受け取って、サブモジュールに渡す形式に変換してる。
+Route Table（ルートテーブル）と、その中身のルートを作成してる。
 
-**処理内容**：
+**処理内容**：🛠️
 
-- `coalesce()`でデフォルト値適用（名前未指定なら自動生成）
-- `merge()`でFirewall設定、Subnet設定を統合
-- IPアドレス範囲を自動計算（未指定なら10.0.0.0/16、10.1.0.0/16、...）
+1. `hub_routing_firewall`：AzureFirewallSubnet用のRoute Table
+2. `azurerm_route.firewall_default`：`0.0.0.0/0` → Internet のデフォルトルート
+3. `azurerm_route.firewall_mesh`：他のHubの`routing_address_space`宛てのルート（相手HubのFirewall経由）と、`route_table_entries_firewall`で足したルート
+4. `hub_routing_user_subnets`：ユーザーサブネット用のRoute Table
+5. `azurerm_route.user_subnets`：`0.0.0.0/0` → HubのFirewall のルート、各Hubの`routing_address_space`宛てのルート、`route_table_entries_user_subnets`で足したルート
+
+**ポイント**：💡
+
+- Route Tableの名前は、tfvarsの`route_table_name_firewall` / `route_table_name_user_subnets`で指定した値（このリポジトリでは`rt-hub-fw-japaneast` / `rt-hub-std-japaneast`など）
+- ルートの中身は`locals.routing.tf`で組み立ててる
+- `for_each`で複数Hub対応
 
 ---
 
@@ -1519,6 +1583,8 @@ output "firewall_resource_names" {
   description = "Resource names of the firewalls."
   value       = { for key, value in module.hub_and_spoke_vnet.firewalls : key => value.name }
 }
+
+# ...（省略：Private DNS ZoneやRoute Tableの出力など）
 
 output "virtual_network_resource_ids" {
   description = "Resource IDs of the virtual networks."
@@ -1578,18 +1644,19 @@ variable "hub_virtual_networks" {
       flow_timeout_in_minutes          = optional(number, 4)
       mesh_peering_enabled             = optional(bool, true)
       peering_names                    = optional(map(string))
-      routing_address_space            = optional(list(string))
+      routing_address_space            = optional(list(string), [])
       hub_router_ip_address            = optional(string)
       tags                             = optional(map(string))
-      ...
+
+      # ...（省略：route_table_entries_firewall / route_table_entries_user_subnets / subnets）
     }), {})
 
     firewall = optional(object({
       name                                              = optional(string)
       resource_group_name                               = optional(string)
-      sku_name                                          = string
-      sku_tier                                          = string
-      subnet_address_prefix                             = string
+      sku_name                                          = optional(string, "AZFW_VNet")
+      sku_tier                                          = optional(string, "Standard")
+      subnet_address_prefix                             = optional(string)
       subnet_default_outbound_access_enabled            = optional(bool, false)
       firewall_policy_id                                = optional(string, null)
       management_ip_enabled                             = optional(bool, true)
@@ -1599,8 +1666,11 @@ variable "hub_virtual_networks" {
       subnet_route_table_id                             = optional(string)
       tags                                              = optional(map(string))
       zones                                             = optional(list(string))
-      ...
-    }))
+
+      # ...（省略：default_ip_configuration / ip_configurations / management_ip_configuration）
+    }), {})
+
+    # ...（省略：firewall_policy）
 
     bastion = optional(object({
       subnet_address_prefix                  = optional(string)
@@ -1617,6 +1687,7 @@ variable "hub_virtual_networks" {
       tunneling_enabled                      = optional(bool, false)
       zones                                  = optional(set(string), null)
       resource_group_name                    = optional(string)
+
       bastion_public_ip = optional(object({
         name                    = optional(string)
         allocation_method       = optional(string, "Static")
@@ -1661,38 +1732,44 @@ variable "hub_virtual_networks" {
             shared_key                     = optional(string, null)
             tags                           = optional(map(string), {})
           }), null)
-          ...
-        })), {})
-        ...
+          # ...（省略：peering）
+        })))
+        express_route_remote_vnet_traffic_enabled = optional(bool, false)
+        express_route_virtual_wan_traffic_enabled = optional(bool, false)
+        hosted_on_behalf_of_public_ip_enabled     = optional(bool, true)
+        # ...（省略：ip_configurations / local_network_gateways）
+        tags     = optional(map(string))
+        vpn_type = optional(string, "RouteBased")
       }), {})
 
       vpn = optional(object({
-        name                                      = optional(string)
-        parent_id                                 = optional(string)
-        edge_zone                                 = optional(string)
-        bgp_route_translation_for_nat_enabled     = optional(bool, false)
-        default_local_network_gateway_id          = optional(string)
-        dns_forwarding_enabled                    = optional(bool, false)
-        generation                                = optional(string, null)
-        hosted_on_behalf_of_public_ip_enabled     = optional(bool, false)
-        ip_sec_replay_protection_enabled          = optional(bool, true)
-        private_ip_address_enabled                = optional(bool, null)
-        remote_vnet_traffic_enabled               = optional(bool, true)
-        sku                                       = optional(string, "VpnGw1AZ")
-        tags                                      = optional(map(string), {})
-        type                                      = optional(string, "Vpn")
-        virtual_wan_traffic_enabled               = optional(bool, false)
-        vpn_type                                  = optional(string, "RouteBased")
-        ...
+        name                                  = optional(string)
+        parent_id                             = optional(string)
+        sku                                   = optional(string, "VpnGw1AZ")
+        edge_zone                             = optional(string)
+        hosted_on_behalf_of_public_ip_enabled = optional(bool, false)
+        # ...（省略：ip_configurations / local_network_gateways）
+        tags                                      = optional(map(string))
+        vpn_active_active_enabled                 = optional(bool, true)
+        vpn_bgp_enabled                           = optional(bool, false)
+        vpn_bgp_route_translation_for_nat_enabled = optional(bool, false)
+        # ...（省略：vpn_bgp_settings / vpn_custom_route）
+        vpn_default_local_network_gateway_id = optional(string, null)
+        vpn_dns_forwarding_enabled           = optional(bool, false)
+        vpn_generation                       = optional(string, null)
+        vpn_ip_sec_replay_protection_enabled = optional(bool, true)
+        # ...（省略：vpn_point_to_site / vpn_policy_groups）
+        vpn_private_ip_address_enabled = optional(bool, false)
+        vpn_type                       = optional(string, null)
       }), {})
     }), {})
 
-    ...
+    # ...（省略：private_dns_zones / private_dns_resolver）
   }))
   default     = {}
   description = <<DESCRIPTION
 A map of hub networks to create.
-...
+...（省略）
 DESCRIPTION
 }
 ```
@@ -1701,6 +1778,8 @@ DESCRIPTION
 
 入力変数の型定義。
 
+このリポジトリの`variables.connectivity.hub.and.spoke.virtual.network.tf`も、これとほぼ同じ型定義になってる。違いは、tfvarsで`"$${primary_firewall_enabled}"`のような置換用の文字列を渡せるように、`enabled_resources`などの一部の`bool`が`any`になってるところ。
+
 **主要な設定**：⚙️
 
 | 項目 | 内容 | デフォルト |
@@ -1708,8 +1787,8 @@ DESCRIPTION
 | `enabled_resources` | 有効化するリソース | 全てtrue |
 | `location` | リージョン | 必須 |
 | `hub_virtual_network` | Hub VNet設定 | address_space等 |
-| `firewall` | Firewall設定 | sku_name, subnet等必須 |
-| `bastion` | Bastion設定 | sku "Standard"等 |
+| `firewall` | Firewall設定 | sku_name "AZFW_VNet"、sku_tier "Standard"等 |
+| `bastion` | Bastion設定 | sku "Standard"等（このリポジトリはtfvarsで"Basic"を指定） |
 | `virtual_network_gateways` | Gateway設定 | VPN/ExpressRoute |
 
 **optional()とデフォルト値**：💡
@@ -1732,7 +1811,7 @@ graph TD
     A[platform-landing-zone.auto.tfvars] --> B[module.config outputs]
     B --> C[locals.tf: hub_and_spoke_networks_settings]
     B --> D[locals.tf: hub_virtual_networks]
-    C --> E[main.tf: module hub_and_spoke_vnet]
+    C --> E[main.connectivity.hub.and.spoke.virtual.network.tf: module hub_and_spoke_vnet]
     D --> E
     E --> F[modules/hub-virtual-network-mesh]
     F --> G[Azure VNet 作成]
@@ -1754,7 +1833,7 @@ graph TD
 1. **tfvarsファイル**：ユーザーがHub VNet設定を記述
 2. **config-templatingモジュール**：設定を読み込み、テンプレート置換
 3. **locals.tf**：config出力とリソースグループ情報をマージ、公式モジュール用に整形
-4. **main.tf**：公式モジュール呼び出し（hub_and_spoke_vnet、virtual_network_gateway等）
+4. **main.connectivity.hub.and.spoke.virtual.network.tf**：公式モジュール呼び出し。公式モジュールの`main.tf`が、さらに中のモジュール（hub_and_spoke_vnet、virtual_network_gateway等）を呼ぶ
 5. **サブモジュール**：
 
    - `hub-virtual-network-mesh`：Hub VNet、Firewall、Route Table作成
@@ -1769,6 +1848,8 @@ graph TD
 
 tfvarsの設定をカスタマイズする例を見ていきましょう。
 
+`vnet-jpe-hub`などのリソース名やアドレスは説明用の例です。実際に試す時は、今のtfvarsの`$${primary_virtual_network_name}`のような置換をそのまま使ってOK。
+
 ### パターン1：最小構成（ネットワークだけ）💡
 
 **使い道**：開発環境、コスト最小化💸
@@ -1776,18 +1857,18 @@ tfvarsの設定をカスタマイズする例を見ていきましょう。
 ```hcl title="最小構成の設定"
 hub_virtual_networks = {
   primary = {
-    location = "japaneast"
-    default_parent_id = "/subscriptions/.../resourceGroups/rg-jpe-connectivity"
-    
+    location          = "japaneast"
+    default_parent_id = "$${primary_connectivity_resource_group_id}"
+
     enabled_resources = {
-      firewall                              = false  # ←無効化
-      bastion                               = false  # ←無効化
+      firewall                              = false # ←無効化
+      bastion                               = false # ←無効化
       virtual_network_gateway_express_route = false
-      virtual_network_gateway_vpn           = false  # ←無効化
-      private_dns_zones                     = true   # ←これだけ有効
+      virtual_network_gateway_vpn           = false # ←無効化
+      private_dns_zones                     = true  # ←これだけ有効
       private_dns_resolver                  = false
     }
-    
+
     hub_virtual_network = {
       name          = "vnet-jpe-hub"
       address_space = ["10.0.0.0/16"]
@@ -1797,7 +1878,7 @@ hub_virtual_networks = {
 
 hub_and_spoke_networks_settings = {
   enabled_resources = {
-    ddos_protection_plan = false  # ←無効化
+    ddos_protection_plan = false # ←無効化
   }
 }
 ```
@@ -1815,36 +1896,36 @@ hub_and_spoke_networks_settings = {
 ```hcl title="Firewall + Bastion構成"
 hub_virtual_networks = {
   primary = {
-    location = "japaneast"
-    default_parent_id = "/subscriptions/.../resourceGroups/rg-jpe-connectivity"
-    
+    location          = "japaneast"
+    default_parent_id = "$${primary_connectivity_resource_group_id}"
+
     enabled_resources = {
-      firewall                              = true   # ←有効
-      bastion                               = true   # ←有効
+      firewall                              = true # ←有効
+      bastion                               = true # ←有効
       virtual_network_gateway_express_route = false
       virtual_network_gateway_vpn           = false
       private_dns_zones                     = true
       private_dns_resolver                  = false
     }
-    
+
     hub_virtual_network = {
       name          = "vnet-jpe-hub"
       address_space = ["10.0.0.0/16"]
     }
-    
+
     firewall = {
       subnet_address_prefix            = "10.0.0.0/26"
       management_subnet_address_prefix = "10.0.0.64/26"
       name                             = "fw-jpe-hub"
       sku_name                         = "AZFW_VNet"
       sku_tier                         = "Standard"
-      
+
       default_ip_configuration = {
         public_ip_config = {
           name = "pip-fw-jpe-hub"
         }
       }
-      
+
       management_ip_enabled = true
       management_ip_configuration = {
         public_ip_config = {
@@ -1852,18 +1933,20 @@ hub_virtual_networks = {
         }
       }
     }
-    
+
     firewall_policy = {
       name = "fwp-jpe-hub"
     }
-    
+
     bastion = {
-      subnet_address_prefix = "10.0.2.0/27"
+      subnet_address_prefix = "10.0.2.0/26" # ←AzureBastionSubnetは/26以上が必要
       name                  = "bas-jpe-hub"
-      
+      sku                   = "Basic"
+      zones                 = [] # ←Chapter 02と同じく空リスト
+
       bastion_public_ip = {
         name  = "pip-bas-jpe-hub"
-        zones = []  # ←Japan regionは空リスト
+        zones = [] # ←Chapter 02と同じく空リスト
       }
     }
   }
@@ -1883,30 +1966,30 @@ hub_virtual_networks = {
 ```hcl title="VPN Gateway追加構成"
 hub_virtual_networks = {
   primary = {
-    # Part 2の設定に追加
+    # パターン2の設定に追加
     enabled_resources = {
       firewall                              = true
       bastion                               = true
       virtual_network_gateway_express_route = false
-      virtual_network_gateway_vpn           = true   # ←有効
+      virtual_network_gateway_vpn           = true # ←有効
       private_dns_zones                     = true
       private_dns_resolver                  = false
     }
-    
+
     virtual_network_gateways = {
       subnet_address_prefix = "10.0.1.0/26"
-      
+
       vpn = {
         name = "vpngw-jpe-hub"
         sku  = "VpnGw1AZ"
-        
+
         ip_configurations = {
           default = {
             public_ip = {
               name = "pip-vpngw-jpe-hub"
             }
           }
-          second = {  # ←Active-Active構成
+          second = { # ←Active-Active構成
             public_ip = {
               name = "pip-vpngw-jpe-hub-second"
             }
@@ -1918,7 +2001,7 @@ hub_virtual_networks = {
 }
 ```
 
-**コスト**：約24万円/月（Part 2 + VPN Gateway 4万）💰
+**コスト**：約24万円/月（パターン2 + VPN Gateway 4万）💰
 
 **メリット**：オンプレミスとの接続🔌
 
@@ -1931,42 +2014,42 @@ hub_virtual_networks = {
 ```hcl title="マルチリージョン構成"
 hub_virtual_networks = {
   primary = {
-    location = "japaneast"
-    default_parent_id = "/subscriptions/.../resourceGroups/rg-jpe-connectivity"
-    
-    # Part 2と同じ設定
+    location          = "japaneast"
+    default_parent_id = "$${primary_connectivity_resource_group_id}"
+
+    # パターン2と同じ設定
     enabled_resources = { ... }
     hub_virtual_network = { ... }
     firewall = { ... }
     bastion = { ... }
   }
-  
+
   secondary = {
-    location = "japanwest"
-    default_parent_id = "/subscriptions/.../resourceGroups/rg-jpw-connectivity"
-    
+    location          = "japanwest"
+    default_parent_id = "$${secondary_connectivity_resource_group_id}"
+
     # Japan Westも同じ構成
     enabled_resources = { ... }
     hub_virtual_network = {
       name          = "vnet-jpw-hub"
-      address_space = ["10.1.0.0/16"]  # ←アドレス空間を分ける
+      address_space = ["10.1.0.0/16"] # ←アドレス空間を分ける
     }
     firewall = {
       subnet_address_prefix            = "10.1.0.0/26"
       management_subnet_address_prefix = "10.1.0.64/26"
       name                             = "fw-jpw-hub"
-      ...
+      # ...（パターン2と同じ）
     }
     bastion = {
-      subnet_address_prefix = "10.1.2.0/27"
+      subnet_address_prefix = "10.1.2.0/26"
       name                  = "bas-jpw-hub"
-      ...
+      # ...（パターン2と同じ）
     }
   }
 }
 ```
 
-**コスト**：約40万円/月（Part 2 × 2リージョン）💰
+**コスト**：約40万円/月（パターン2 × 2リージョン）💰
 
 **メリット**：冗長化、地理的分散🌐
 
@@ -1977,20 +2060,21 @@ hub_virtual_networks = {
 **使い道**：開発環境、コスト削減💸
 
 ```hcl title="Firewall Management IP無効化"
+# hub_virtual_networks.primary の中の firewall ブロック
 firewall = {
-  subnet_address_prefix            = "10.0.0.0/26"
+  subnet_address_prefix = "10.0.0.0/26"
   # management_subnet_address_prefix を削除
-  name                             = "fw-jpe-hub"
-  sku_name                         = "AZFW_VNet"
-  sku_tier                         = "Standard"
-  
+  name     = "fw-jpe-hub"
+  sku_name = "AZFW_VNet"
+  sku_tier = "Standard"
+
   default_ip_configuration = {
     public_ip_config = {
       name = "pip-fw-jpe-hub"
     }
   }
-  
-  management_ip_enabled = false  # ←無効化
+
+  management_ip_enabled = false # ←無効化
   # management_ip_configuration を削除
 }
 ```
@@ -2011,21 +2095,22 @@ firewall = {
 **使い道**：特定トラフィックのルーティングカスタマイズ🛤️
 
 ```hcl title="Custom Route追加"
+# hub_virtual_networks.primary の中の hub_virtual_network ブロック
 hub_virtual_network = {
   name          = "vnet-jpe-hub"
   address_space = ["10.0.0.0/16"]
-  
+
   route_table_entries_user_subnets = [
     {
       name           = "route-to-onprem"
-      address_prefix = "192.168.0.0/16"  # ←オンプレミス
+      address_prefix = "192.168.0.0/16" # ←オンプレミス
       next_hop_type  = "VirtualNetworkGateway"
     },
     {
-      name           = "route-to-nva"
-      address_prefix = "172.16.0.0/12"
-      next_hop_type  = "VirtualAppliance"
-      next_hop_ip_address = "10.0.3.4"  # ←NVAのIP
+      name                = "route-to-nva"
+      address_prefix      = "172.16.0.0/12"
+      next_hop_type       = "VirtualAppliance"
+      next_hop_ip_address = "10.0.3.4" # ←NVAのIP
     }
   ]
 }
@@ -2040,13 +2125,16 @@ hub_virtual_network = {
 ### VNetの確認🔍
 
 ```bash title="VNet情報の取得"
+# connectivityサブスクリプションに切り替えてから実行
+az account set --subscription <connectivityのサブスクリプションID>
+
 # VNet一覧
 az network vnet list --output table
 
 # 特定のVNetの詳細
 az network vnet show \
-  --resource-group rg-jpe-connectivity \
-  --name vnet-jpe-hub
+  --resource-group rg-hub-japaneast \
+  --name vnet-hub-japaneast
 ```
 
 ---
@@ -2073,8 +2161,8 @@ az network route-table list --output table
 
 # 特定のルートテーブルの詳細
 az network route-table show \
-  --resource-group rg-jpe-connectivity \
-  --name rt-user-jpe
+  --resource-group rg-hub-japaneast \
+  --name rt-hub-std-japaneast
 ```
 
 ---
@@ -2107,21 +2195,26 @@ Error: subnet name must be 'AzureFirewallSubnet'
 
 ---
 
-### エラー2: zonesエラー（Japan region）❌
+### エラー2: Bastionのzonesエラー❌
 
 ```
 Error: availability zones are not supported in this region
 ```
 
-**原因**：Japan East/Westで`zones`を指定してる⚠️
+**原因**：`zones`を省略すると、公式モジュールがBastionとそのPublic IPにリージョンのゾーン一覧を自動で入れる。Japan East自体は可用性ゾーン対応リージョンだけど、Azure Bastionというサービス自体がJapan Eastでまだゾーンに対応していないので、このゾーン指定がエラーになった⚠️
 
 **対処法**：💡
 
-```hcl title="Japan regionではzonesを空リストに"
-zones = []  # ←空リスト
+```hcl title="Bastionのzonesを空リストに"
+bastion = {
+  zones = [] # ←空リスト
+  bastion_public_ip = {
+    zones = [] # ←空リスト
+  }
+}
 ```
 
-Chapter 3で詳しく解説したやつ。📖
+Chapter 02のデプロイ手順で追加したやつ（プライマリ・セカンダリ合わせて4か所）。📖
 
 ---
 
@@ -2207,7 +2300,7 @@ VPN GatewayとExpressRoute Gatewayの違いは何ですか？
 ## 練習問題の答え📝
 
 ### 答え1📝
-Hubの役割は、**中央集約ポイント**として機能することです：
+Hubの役割は、**中央集約ポイント** として機能することです：
 
 **主な機能**：🔑
 
@@ -2267,7 +2360,7 @@ Azure FirewallのSKU：
 
 ---
 
-次のChapterでは、Virtual WAN構成を見ていきます。Hub-and-Spokeのマネージド版で、より大規模な環境向けです。🚀
+次のChapterでは、GitHub Actionsの基礎を見ていきます。ここまで見てきたTerraformコードを自動でデプロイするCI/CDの仕組みです。🚀
 
 ---
 

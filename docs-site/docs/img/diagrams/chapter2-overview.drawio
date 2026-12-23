@@ -91,7 +91,7 @@
                 <mxCell id="part3-num" value="Part 3" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#7FBA00;strokeColor=#5C8A00;fontSize=14;fontStyle=1;fontColor=#FFFFFF;" parent="1" vertex="1">
                     <mxGeometry x="830" y="90" width="80" height="30" as="geometry"/>
                 </mxCell>
-                <mxCell id="part3-title" value="Phase 1デプロイ実行 🏗️" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=14;fontStyle=1;fontColor=#7FBA00;" parent="1" vertex="1">
+                <mxCell id="part3-title" value="Phase 2デプロイ実行 🏗️" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=14;fontStyle=1;fontColor=#7FBA00;" parent="1" vertex="1">
                     <mxGeometry x="920" y="90" width="230" height="30" as="geometry"/>
                 </mxCell>
                 <mxCell id="part3-item1" value="▶️ Bootstrap実行" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7FBA00;fontSize=11;align=left;spacingLeft=10;" parent="1" vertex="1">

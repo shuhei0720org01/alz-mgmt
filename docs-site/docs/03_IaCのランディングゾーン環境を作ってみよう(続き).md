@@ -21,7 +21,7 @@
     
     1. GitHubリポジトリ「alz-mgmt」にアクセス
     2. Actionsタブをクリック
-    3. 「02 Azure Landing Zone Continuous Delivery」を選択
+    3. 「02 Azure Landing Zones Continuous Delivery」を選択
     4. 「Run workflow」をクリック
     5. ブランチを選択（通常はmain）
     6. 「Run workflow」を実行
@@ -40,7 +40,7 @@ GitHub Actionsを使った自動デプロイの流れです。
 **実際の画面**:
 
 
-02 Azure Landing Zone Continuous Delivery をクリックすると、実行中なのがわかります。
+02 Azure Landing Zones Continuous Delivery をクリックすると、実行中なのがわかります。
 クリックして開いてみましょう。
 
 ![alt text](./img/image20.png)
@@ -97,7 +97,7 @@ GitHub Actionsを使った自動デプロイの流れです。
 
 ※もしエラーが出た場合は、何度か再実行したら大体成功します。それでもダメな場合はエラーを読んで、わからない場合はAIに聞いてみましょう。
 
-※一度AzureFireallポリシーがずっとupdatingになって進まないことがありました。この場合AzureFireallポリシーが消せずに残り続けて最悪です。
+※一度Azure Firewallポリシーがずっとupdatingになって進まないことがありました。この場合Azure Firewallポリシーが消せずに残り続けて最悪です。
 
 以下のようになるとデプロイ成功です！
 
@@ -117,7 +117,7 @@ Azureポータルで作成された管理グループを確認してみましょ
 
     !!! success "正しく作成されているか確認🎉"
         - ✅ Root Management Group（alz）が存在
-        - ✅ Platform配下に3つのMG（Management、Connectivity、Identity）
+        - ✅ Platform配下に4つのMG（Management、Connectivity、Identity、Security）
         - ✅ Landing Zones配下に2つのMG（Corp、Online）
         - ✅ SandboxとDecommissionedが存在
 
@@ -148,7 +148,7 @@ https://github.com/Azure/Enterprise-Scale/wiki/ALZ-Policies
 
 Log Analyticsワークスペース、DCRなどの管理リソースが作成されているか確認します。
 
-リソースグループ「rg-managemanet-japaneast」に管理リソースが作成されています。
+リソースグループ「rg-management-japaneast」に管理リソースが作成されています。
 
 ![alt text](./img/image27.png)
 
@@ -277,11 +277,11 @@ git branch -D feature/delete-ddos-policy
 
 ![alt text](./img/image47.png)
 
-あなたのgithubの「alz-mgmt」リポジトリの画面に戻り、Actionsを見てみると、先ほどと同じように自動でCI（terraform plan）が実行されています。
+あなたのgithubの「alz-mgmt」リポジトリの画面に戻り、Actionsを見てみると、先ほどと同じように自動でCI/CD（terraform plan）が実行されています。
 
 ![alt text](./img/image48.png)
 
-CIが終わったら、承認待ちになるので、先ほどと同じようにプランの変更点を確認して承認しましょう。
+planが終わったら、承認待ちになるので、先ほどと同じようにプランの変更点を確認して承認しましょう。
 
 ![alt text](./img/image49.png)
 
@@ -348,7 +348,7 @@ git branch -D feature/delete-resources
 ```
 
 
-あなたのgithubの「alz-mgmt」リポジトリの画面に戻り、Actionsを見てみると、先ほどと同じように自動でCI（terraform plan）が実行されてるので、またplanで変更点を確認して承認→デプロイしていきましょう！
+あなたのgithubの「alz-mgmt」リポジトリの画面に戻り、Actionsを見てみると、先ほどと同じように自動でCI/CD（terraform plan）が実行されてるので、またplanで変更点を確認して承認→デプロイしていきましょう！
 
 デプロイが終わると、高額のリソースが削除されるのでAzureポータルで確認しましょう。
 
@@ -407,13 +407,13 @@ git branch -D feature/ip-range-change
 
 ![alt text](./img/image34.png)
 
-あなたのgithubの「alz-mgmt」リポジトリの画面に戻り、Actionsを見てみると、自動でCI（terraform plan）が実行されています。
+あなたのgithubの「alz-mgmt」リポジトリの画面に戻り、Actionsを見てみると、自動でCI/CD（terraform plan）が実行されています。
 
 ※主はこの教科書のためにいろいろ試行錯誤しながらやってるので、過去の失敗のログが出てますが許して、、、
 
 ![alt text](./img/image41.png)
 
-CIが終わったら、承認待ちになるので、先ほどと同じようにプランの変更点を確認して承認しましょう。
+planが終わったら、承認待ちになるので、先ほどと同じようにプランの変更点を確認して承認しましょう。
 
 ![alt text](./img/image42.png)
 
@@ -505,7 +505,7 @@ az account management-group list
 az group list --query "[].{name:name, location:location}"
 
 # ポリシー割り当て確認
-az policy assignment list --scope /providers/Microsoft.Management/managementGroups/contoso
+az policy assignment list --scope /providers/Microsoft.Management/managementGroups/alz
 ```
 
 ### 答え3
@@ -515,13 +515,12 @@ Terraformで管理しているリソースの一覧を確認するために使�
 terraform state list
 ```
 
-出力例:
+出力例（モジュール経由で作られるので、アドレスは `module.〜` から始まります）:
 ```
-azurerm_resource_group.management
-azurerm_resource_group.connectivity
-azurerm_log_analytics_workspace.management
-azurerm_virtual_network.hub
-azurerm_firewall.connectivity
+module.management_groups[0].module.management_groups.azapi_resource.management_groups_level_0["alz"]
+module.management_resources[0].module.management_resources.azurerm_resource_group.management[0]
+module.management_resources[0].module.management_resources.azurerm_log_analytics_workspace.management[0]
+module.resource_groups["vnet_primary"].azurerm_resource_group.this
 ...
 ```
 

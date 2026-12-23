@@ -6,7 +6,7 @@
     1. terraformの運用
     2. 変更管理フロー
     3. サブスクリプション払い出しの自動化
-    4. ポリシーの更新管理
+    4. カスタムポリシーの作成と管理
 
     この章で、安定した運用ができるようになります。
 
@@ -52,9 +52,9 @@ terraform plan -detailed-exitcode
 
 毎回手動でチェックするのは面倒だから、GitHub Actionsで自動化するのがベストプラクティスです。
 
-毎日チェックして、もしDriftをログに出してくれるワークフローが以下です。
+毎日チェックして、もしDriftがあったらログに出してくれるワークフローが以下です。
 
-※ここからもしDriftがあったらTeamsに通知するなどの仕組みを実装します。
+※実際の現場では、ここからさらに「DriftがあったらTeamsに通知する」などの仕組みを実装していきます。
 
 === "📝 ワークフローの作成"
 
@@ -216,7 +216,7 @@ terraform plan -detailed-exitcode
     4. 「Run workflow」を確認
 
     !!! success "初回実行の結果"
-        デプロイ直後なので、Driftは検出されないはず。「✅ No configuration drift detected」というメッセージが表示されるよ。
+        デプロイ直後なので、Driftは検出されないはず。「Check for Drift in Logs」ステップのログに「✅ No changes detected」というメッセージが表示されるよ。
 
 === "🧪 動作確認: わざとDriftを作ってテスト"
 
@@ -254,7 +254,7 @@ terraform plan -detailed-exitcode
     - リリース前後: デプロイ前後での状態確認
     - インシデント後: トラブル対応後の状態確認
     
-    **Issueへの対応フロー**:
+    **Drift検出後の対応フロー**:
     
     1. **検出**: GitHub Actionsが検出
     2. **調査**: 誰が、なぜ変更したかを確認
@@ -307,11 +307,11 @@ terraform plan -detailed-exitcode
 
 ### 🆙 Terraform Landing Zonesのバージョン更新
 
-Azure Landing Zonesは定期的にアップデートされるます。
+Azure Landing Zonesは定期的にアップデートされます。
 
 新機能の追加、バグ修正、セキュリティパッチなど、最新の状態に保つことが大事です。IaCのメリットを活かせます。
 
-※IaCの管理でないと、Microsoftのアップデートに手動でついていく必要がある。直近などNSGフローログの廃止などがありました。今後はVMInsightsの廃止があるとの噂があります。
+※IaCの管理でないと、Microsoftのアップデートに手動でついていく必要がある。直近だとNSGフローログの廃止などがありました。今後はVMInsightsの廃止があるとの噂があります。
 
 !!! info "なぜバージョン更新が必要？💡 "
     - **セキュリティ**: 脆弱性への対応
@@ -349,7 +349,7 @@ terraform {
 
 **2. `lib/alz_library_metadata.json` - Azureポリシーライブラリのバージョン**
 
-```hcl title="lib/alz_library_metadata.json"
+```json title="lib/alz_library_metadata.json" hl_lines="9"
 {
   "$schema": "https://raw.githubusercontent.com/Azure/Azure-Landing-Zones-Library/main/schemas/library_metadata.json",
   "name": "local",
@@ -358,12 +358,15 @@ terraform {
   "dependencies": [
     {
       "path": "platform/alz",
-      "ref": "2025.09.3"　# ← これ！Azureポリシーライブラリのバージョン
+      "ref": "2025.09.3"
     }
   ]
 }
-
 ```
+
+ハイライトした `"ref"` がこれ！Azureポリシーライブラリのバージョンです。
+
+ℹ️このほか、各AVMモジュールのバージョンは `modules/` 配下や `main.connectivity.*.tf` の `version` で固定されています。
 
 !!! warning "更新時にリリースノートは絶対確認！"
 
@@ -393,11 +396,11 @@ terraform {
 
 実際にバージョン更新を体験してみよう。
 
-本書作成時は、Azureポリシーライブラリの更新がなかったので、今回はALZプロバイダーとAVMモジュールを更新します。
+本書作成時は、Azureポリシーライブラリの更新がなかったので、今回はALZプロバイダーを更新します。
 
 ※バージョンは筆者がやってる時と違う場合があります。リリースノートを確認して最新のバージョンに更新してみましょう。
 
-実践編と同じようにcodespacesを開いて、以下の2つのファイルを更新します。
+実践編と同じようにcodespacesを開いて、以下のファイルを更新します。
 
 !!! tip "更新が必要なファイル📝 "
     1. `terraform.tf` - ALZプロバイダー
@@ -465,11 +468,11 @@ git branch -D feature/version-change
 
 
 !!! success "完了！"
-    これで2つのバージョン管理ポイントを確認できました。
-    
+    これでバージョン更新の一連の流れを体験できました。
+
     更新したファイル：
+
     - ✅ `terraform.tf` (ALZプロバイダー)
-    - ✅ `modules/management_groups/main.tf` (AVMモジュール)
 
 
 === "📝 まとめ"
@@ -510,7 +513,7 @@ GitHubを使った変更フローを図で見ていきましょう。
 
 それでは、ハンズオンで変更作業の一連の流れを体験してみましょう。
 
-実は、これまでの変更作業でコマンドでやってた「git add」などあれが変更の流れすべてまとめた一連のスクリプトだったんです。
+実は、これまでの変更作業でコマンドでやってた「git add」など、あれが変更の流れをすべてまとめた一連のスクリプトだったんです。
 
 ここでは、手動でのやり方を体験してみます。
 
@@ -538,7 +541,7 @@ Github Codespaceを開いてください。
 
 すると、ブランチの名前を入力する画面が出てくるので、「test-branch」と入力してエンターを押しましょう。
 
-すると、先ほどまで「main」だったところが「test-branch」に変わります。現在値が「test-branch」であることを示しています。
+すると、先ほどまで「main」だったところが「test-branch」に変わります。現在地が「test-branch」であることを示しています。
 
 ![alt text](./img/image72.png)
 
@@ -574,7 +577,7 @@ Github拡張機能に戻ると、「変更」欄に追加したファイルが�
 
 #### プルリクエスト、マージ
 
-ここまでできたら、ブラウザでGitHubのあなたの「alz-mgnt」リポジトリに移動しましょう。
+ここまでできたら、ブラウザでGitHubのあなたの「alz-mgmt」リポジトリに移動しましょう。
 
 すると、リモートにブランチを発行したので、プルリクエストの作成ボタンが出ています。ボタンを押してみましょう。
 
@@ -588,7 +591,7 @@ Github拡張機能に戻ると、「変更」欄に追加したファイルが�
 
 そうすると、プルリクエストの画面に移動します。これは承認者が確認する画面で、ここで変更内容を確認しOKであればマージします。「Squash and merge」を押しましょう。
 
-ℹ️GitHubリポジトリでは承認できるユーザーを絞り込んで承認者だけがマージできます。mainへのマージをトリガーにCI/CD（terraformのプランとアプライ。今まで何回か見ましたよね）が動き、デプロイとなるので、マージ＝本番環境の変更っを意味します。
+ℹ️GitHubリポジトリでは承認できるユーザーを絞り込んで承認者だけがマージできます。mainへのマージをトリガーにCI/CD（terraformのプランとアプライ。今まで何回か見ましたよね）が動き、デプロイとなるので、マージ＝本番環境の変更を意味します。
 
 ![alt text](./img/image80.png)
 
@@ -596,7 +599,7 @@ Github拡張機能に戻ると、「変更」欄に追加したファイルが�
 
 ![alt text](./img/image81.png)
 
-マージしたタイミングで、CI/CDが動き出します。GitHub Actionsのページで確認してみましょう。（筆者は時間が置いたのでもう終わっちゃってる）
+マージしたタイミングで、CI/CDが動き出します。GitHub Actionsのページで確認してみましょう。（筆者は時間を置いたのでもう終わっちゃってる）
 
 ![alt text](./img/image86.png)
 
@@ -1089,6 +1092,8 @@ variable "plan_service_principal_object_id" {
 }
 ```
 
+⚠️`// ... 既存の設定 ...` の行は「ここに既存の設定があります」という目印です。JSONにはコメントを書けないので、実際のファイルには書かないでください。既存の最後の項目（`"virtual_wan_settings": {}`）の後ろにカンマを付けて、4つの項目を追加します。
+
 **ここの値はAzureポータルで以下のように取得します。**
 
 - Azureポータルで「コストの管理と請求」
@@ -1312,7 +1317,7 @@ Azureには標準で数百のポリシーが用意されていますが、組織
 - コストコントロールのための独自制限
 - セキュリティ要件に合わせた独自チェック
 
-ALZでは、カスタムポリシーを**コードで管理**できます。
+ALZでは、カスタムポリシーを **コードで管理** できます。
 
 ---
 
@@ -1324,7 +1329,7 @@ ALZでは、カスタムポリシーを**コードで管理**できます。
 
 「`deployed_by`タグの値が`terraform`でないリソースを検出する」というポリシーを作りたい。
 
-これにより、**Terraform以外で作成されたリソース（手動作成など）を検出**できます。IaC運用の徹底に役立つポリシーです。
+これにより、**Terraform以外で作成されたリソース（手動作成など）を検出** できます。IaC運用の徹底に役立つポリシーです。
 
 #### 🏗️ 構成
 
@@ -1501,7 +1506,7 @@ mkdir -p lib/policy_set_definitions
 
 ### 🏷️ Step 3: アーキタイプに登録
 
-作成したポリシーとイニシアティブを、アーキタイプに登録します。ここに登録すると、定義を自動で定義を作成してくれます。楽！
+作成したポリシーとイニシアティブを、アーキタイプに登録します。ここに登録すると、定義を自動で作成してくれます。楽！
 
 #### 📝 3-1: アーキタイプに登録
 
@@ -1533,7 +1538,7 @@ role_definitions_to_remove: []
 
 ポリシー割り当てのところにイニシアティブを追加します！
 
-```
+```yaml title="lib/archetype_definitions/platform_custom.alz_archetype_override.yaml"
 base_archetype: platform
 name: platform_custom
 policy_assignments_to_add: [
@@ -1670,7 +1675,7 @@ Plan結果を確認して問題なければ承認してデプロイしましょ�
 
 「auditNonTerraformEffect」パラメーターを「Audit」から「Deny」に変更しましょう！
 
-```yaml title="lib/policy_assignments/Assign-IaC-Compliance.alz_policy_assignment.json（編集）"
+```json title="lib/policy_assignments/Assign-IaC-Compliance.alz_policy_assignment.json（編集）" hl_lines="11"
 {
   "name": "Assign-IaC-Compliance",
   "type": "Microsoft.Authorization/policyAssignments",
@@ -1681,7 +1686,7 @@ Plan結果を確認して問題なければ承認してデプロイしましょ�
     "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policySetDefinitions/IaC-Compliance-Initiative",
     "parameters": {
       "auditNonTerraformEffect": {
-        "value": "Deny"  # ←AuditからDenyに変更
+        "value": "Deny"
       }
     },
     "nonComplianceMessages": [
@@ -1697,6 +1702,8 @@ Plan結果を確認して問題なければ承認してデプロイしましょ�
   }
 }
 ```
+
+ハイライトした行（`"value"`）をAuditからDenyに変更します。
 
 変更を保存して適用しましょう！
 
@@ -1729,7 +1736,7 @@ git branch -D feature/enforce-iac-compliance-policy
 ```
 
 !!! warning "Denyモードの影響⚠️ "
-    Denyモードに変更すると、`deployed_by=terraform`タグがないリソース作成は**デプロイエラー**になります。
+    Denyモードに変更すると、`deployed_by=terraform`タグがないリソース作成は **デプロイエラー** になります。
     
     **エラー例:**
     ```
@@ -1792,12 +1799,10 @@ terraformでデプロイしたリソースがすべて削除されます。
 ### ✅🛠️ Part 1: Terraformの運用
 
 - **Configuration Drift検出**: GitHub Actionsで定期的にDriftをチェック
-- **バージョン更新**: Terraform / ALZモジュールの段階的なアップデート手順
-- **tfvars管理**: 環境ごとの設定ファイル管理
+- **バージョン更新**: ALZプロバイダー / Azureポリシーライブラリのバージョン更新手順
 
 ### ✅🔄 Part 2: 変更管理フロー
 
-- **変更リクエスト受付**: 申請テンプレートで必要情報を収集
 - **Branch→PR→Review**: feature/xxxブランチで変更 → PRでレビュー
 - **Terraform Plan確認**: 変更内容を事前に確認
 - **Approval Process**: 承認フローでガバナンス強化
@@ -1844,38 +1849,42 @@ terraformでデプロイしたリソースがすべて削除されます。
    git checkout -b feature/add-resource-group
    ```
 
-2. **tfvarsファイル編集**
+2. **tfvarsファイル編集**（`platform-landing-zone.auto.tfvars` の `connectivity_resource_groups` にキーを追加）
    ```hcl
-   resource_group_config = {
-     # 既存のRG
-     "rg-management-jp" = { ... }
-     
+   connectivity_resource_groups = {
+     # 既存のRG（ddos / vnet_primary / vnet_secondary / dns）はそのまま残す
+
      # 新しいRG
-     "rg-app-jp" = {
-       location = "japaneast"
-       tags = {
-         environment = "prod"
-         application = "myapp"
+     app = {
+       name     = "rg-app-$${starter_location_01}"
+       location = "$${starter_location_01}"
+       settings = {
+         enabled = true
        }
      }
    }
    ```
 
-3. **ローカルでplan確認**
+   ※`settings`は省略できません（他のリソースグループと形をそろえないと、planでエラーになります）。
+
+3. **フォーマット確認**
    ```bash
-   terraform plan
+   terraform fmt -recursive .
    ```
 
-4. **Pull Request作成**
+4. **コミット・プッシュしてPull Request作成**
    ```bash
    git add .
    git commit -m "feat: Add app resource group"
    git push origin feature/add-resource-group
+   gh pr create --base main --head feature/add-resource-group --title "Add app resource group" --body "Add app resource group"
    ```
 
-5. **レビュー承認後、マージ**
+5. **CIのplan結果を確認して、レビュー承認後、マージ**
 
-6. **GitHub Actionsで自動デプロイ**
+6. **GitHub Actions（CD）でplanを確認・承認してデプロイ**
+
+ℹ️`connectivity_resource_groups` で作るリソースグループは、Connectivityサブスクリプションに作成されます。
 
 ### 🅰️ 答え2
 
